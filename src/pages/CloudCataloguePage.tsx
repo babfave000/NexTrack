@@ -1,0 +1,365 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  createBusiness,
+  createMeasurementUnit,
+  listBusinessProducts,
+  listMeasurementUnits,
+  listMyBusinesses,
+} from '../services/supabase/businessService';
+import { enqueueProductCreate, syncCatalogueOutbox } from '../services/supabase/catalogueOutboxService';
+import { db, type SyncOperation } from '../db/dexie';
+import { useAuth } from '../hooks/useAuth';
+import type { Database } from '../types/supabase';
+
+type Business = Database['public']['Tables']['businesses']['Row'];
+type Product = Database['public']['Tables']['products']['Row'];
+type MeasurementUnit = Database['public']['Tables']['measurement_units']['Row'];
+
+export default function CloudCataloguePage() {
+  const { user } = useAuth();
+  const actorUserId = user?.uuid ?? '';
+  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [selectedBusinessId, setSelectedBusinessId] = useState('');
+  const [units, setUnits] = useState<MeasurementUnit[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [outbox, setOutbox] = useState<SyncOperation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const [businessName, setBusinessName] = useState('');
+  const [currencyCode, setCurrencyCode] = useState('NGN');
+  const [locationName, setLocationName] = useState('Main Location');
+  const [unitCode, setUnitCode] = useState('EA');
+  const [unitName, setUnitName] = useState('Each');
+  const [unitDimension, setUnitDimension] = useState('count');
+  const [productName, setProductName] = useState('');
+  const [productSku, setProductSku] = useState('');
+  const [productDescription, setProductDescription] = useState('');
+  const [baseUnitId, setBaseUnitId] = useState('');
+  const [lowStockThreshold, setLowStockThreshold] = useState('0');
+
+  const selectedBusiness = useMemo(
+    () => businesses.find((business) => business.id === selectedBusinessId) ?? null,
+    [businesses, selectedBusinessId],
+  );
+
+  const loadOutbox = useCallback(async () => {
+    if (!actorUserId) {
+      setOutbox([]);
+      return;
+    }
+    const rows = await db.syncOperations.where('actorUserId').equals(actorUserId).toArray();
+    setOutbox(rows.sort((a, b) => b.enqueueSequence - a.enqueueSequence));
+  }, [actorUserId]);
+
+  const loadBusinessList = useCallback(async () => {
+    const rows = await listMyBusinesses();
+    setBusinesses(rows);
+    setSelectedBusinessId((current) =>
+      current && rows.some((business) => business.id === current) ? current : rows[0]?.id ?? '',
+    );
+  }, []);
+
+  const loadSelectedBusiness = useCallback(async (businessId: string) => {
+    if (!businessId) {
+      setUnits([]);
+      setProducts([]);
+      return;
+    }
+    const [unitRows, productRows] = await Promise.all([
+      listMeasurementUnits(businessId),
+      listBusinessProducts(businessId),
+    ]);
+    setUnits(unitRows);
+    setProducts(productRows);
+    setBaseUnitId((current) => current && unitRows.some((unit) => unit.id === current)
+      ? current
+      : unitRows[0]?.id ?? '');
+  }, []);
+
+  const refresh = useCallback(async () => {
+    setError('');
+    try {
+      await loadBusinessList();
+      await loadOutbox();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load cloud catalogue.');
+    } finally {
+      setLoading(false);
+    }
+  }, [loadBusinessList, loadOutbox]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    void loadSelectedBusiness(selectedBusinessId).catch((cause) => {
+      setError(cause instanceof Error ? cause.message : 'Unable to load the selected business.');
+    });
+  }, [loadSelectedBusiness, selectedBusinessId]);
+
+  const handleCreateBusiness = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const created = await createBusiness({
+        name: businessName,
+        currencyCode,
+        defaultLocationName: locationName,
+      });
+      setBusinessName('');
+      await loadBusinessList();
+      setSelectedBusinessId(created.business_id);
+      setNotice('Business and its default location were created in one database transaction.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Business creation failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateUnit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedBusinessId) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const unit = await createMeasurementUnit({
+        businessId: selectedBusinessId,
+        code: unitCode,
+        name: unitName,
+        dimension: unitDimension,
+      });
+      setUnits((current) => [...current, unit].sort((a, b) => a.name.localeCompare(b.name)));
+      setBaseUnitId(unit.id);
+      setNotice('Measurement unit created.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unit creation failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQueueProduct = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedBusinessId || !baseUnitId) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const queued = await enqueueProductCreate({
+        businessId: selectedBusinessId,
+        name: productName,
+        baseUnitId,
+        sku: productSku || null,
+        description: productDescription || null,
+        lowStockThreshold: Number(lowStockThreshold),
+      });
+      setProductName('');
+      setProductSku('');
+      setProductDescription('');
+      await loadOutbox();
+      if (navigator.onLine) {
+        const result = await syncCatalogueOutbox();
+        await Promise.all([loadSelectedBusiness(selectedBusinessId), loadOutbox()]);
+        setNotice(result.synced
+          ? 'Product accepted by Supabase. The outbox will safely replay the same operation if a response is lost.'
+          : `Operation ${queued.operationId} is saved locally and awaiting delivery.`);
+      } else {
+        setNotice('Product operation saved on this device. It will remain queued until you are online.');
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to queue product.');
+      await loadOutbox();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSync = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (!navigator.onLine) throw new Error('You are offline. Queued operations are safely stored on this device.');
+      const result = await syncCatalogueOutbox();
+      await Promise.all([
+        loadOutbox(),
+        loadSelectedBusiness(selectedBusinessId),
+      ]);
+      setNotice(`Sync finished: ${result.synced} accepted, ${result.pending} pending, ${result.blocked} blocked, ${result.needsReview} need review.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Sync failed.');
+      await loadOutbox();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const onOnline = () => { void handleSync(); };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  });
+
+  const businessOutbox = outbox.filter((operation) => operation.businessId === selectedBusinessId);
+  const pendingCount = businessOutbox.filter((operation) =>
+    operation.status === 'pending' || operation.status === 'syncing',
+  ).length;
+
+  if (loading) {
+    return <div className="mx-auto max-w-6xl px-4 py-10 text-sm text-gray-500">Loading cloud catalogue…</div>;
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-6">
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Supabase data layer</p>
+          <h1 className="mt-1 text-2xl font-bold text-gray-900">Cloud catalogue</h1>
+          <p className="mt-1 max-w-2xl text-sm text-gray-600">
+            Manage business catalogue records in PostgreSQL. This is separate from the legacy local inventory workspace.
+          </p>
+        </div>
+        <button type="button" onClick={handleSync} disabled={busy || !pendingCount}
+          className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
+          {busy ? 'Working…' : `Sync queued (${pendingCount})`}
+        </button>
+      </div>
+
+      {error && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+      {notice && <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
+
+      <section className="mb-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-gray-900">Business workspace</h2>
+            <p className="text-sm text-gray-500">Business onboarding creates its owner membership, settings and default location atomically.</p>
+          </div>
+          {businesses.length > 0 && (
+            <select value={selectedBusinessId} onChange={(event) => setSelectedBusinessId(event.target.value)}
+              className="min-w-52 rounded-lg border border-gray-300 px-3 py-2 text-sm">
+              {businesses.map((business) => <option key={business.id} value={business.id}>{business.name} · {business.currency_code}</option>)}
+            </select>
+          )}
+        </div>
+        {selectedBusiness && (
+          <div className="mb-4 rounded-lg bg-gray-50 p-3 text-sm text-gray-700">
+            <span className="font-medium">{selectedBusiness.name}</span>
+            <span className="ml-2 text-gray-500">{selectedBusiness.currency_code} · Cloud business</span>
+          </div>
+        )}
+        <form onSubmit={handleCreateBusiness} className="grid gap-3 md:grid-cols-4">
+          <input required value={businessName} onChange={(event) => setBusinessName(event.target.value)}
+            placeholder="New business name" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+          <select value={currencyCode} onChange={(event) => setCurrencyCode(event.target.value)}
+            className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+            <option value="NGN">NGN · Nigerian Naira</option>
+            <option value="USD">USD · US Dollar</option>
+            <option value="GBP">GBP · Pound Sterling</option>
+            <option value="EUR">EUR · Euro</option>
+          </select>
+          <input value={locationName} onChange={(event) => setLocationName(event.target.value)}
+            placeholder="Default location" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+          <button disabled={busy || !businessName.trim()} className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            Create business
+          </button>
+        </form>
+      </section>
+
+      {selectedBusinessId && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+            <h2 className="font-semibold text-gray-900">Measurement units</h2>
+            <p className="mb-4 text-sm text-gray-500">A product needs a base unit before it can be created.</p>
+            <div className="mb-4 flex flex-wrap gap-2">
+              {units.map((unit) => (
+                <button key={unit.id} type="button" onClick={() => setBaseUnitId(unit.id)}
+                  className={`rounded-full border px-3 py-1.5 text-xs ${baseUnitId === unit.id ? 'border-emerald-700 bg-emerald-50 text-emerald-800' : 'border-gray-200 text-gray-700'}`}>
+                  {unit.name} ({unit.code})
+                </button>
+              ))}
+              {!units.length && <p className="text-sm text-amber-700">No units yet. Create one below.</p>}
+            </div>
+            <form onSubmit={handleCreateUnit} className="grid gap-3 sm:grid-cols-2">
+              <input required value={unitCode} onChange={(event) => setUnitCode(event.target.value)}
+                placeholder="Code (EA)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input required value={unitName} onChange={(event) => setUnitName(event.target.value)}
+                placeholder="Name (Each)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input required value={unitDimension} onChange={(event) => setUnitDimension(event.target.value)}
+                placeholder="Dimension (count)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <button disabled={busy} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-800 disabled:opacity-50">Add unit</button>
+            </form>
+          </section>
+
+          <section className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+            <h2 className="font-semibold text-gray-900">Queue a product</h2>
+            <p className="mb-4 text-sm text-gray-500">Saved locally first; delivery is idempotent and retries reuse the same operation ID.</p>
+            <form onSubmit={handleQueueProduct} className="grid gap-3">
+              <input required value={productName} onChange={(event) => setProductName(event.target.value)}
+                placeholder="Product name" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <input value={productSku} onChange={(event) => setProductSku(event.target.value)}
+                placeholder="SKU (optional)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <textarea value={productDescription} onChange={(event) => setProductDescription(event.target.value)}
+                placeholder="Description (optional)" rows={2} className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <select required value={baseUnitId} onChange={(event) => setBaseUnitId(event.target.value)}
+                className="rounded-lg border border-gray-300 px-3 py-2 text-sm" disabled={!units.length}>
+                <option value="">Select base unit</option>
+                {units.map((unit) => <option key={unit.id} value={unit.id}>{unit.name} ({unit.code})</option>)}
+              </select>
+              <input type="number" min="0" step="0.001" value={lowStockThreshold}
+                onChange={(event) => setLowStockThreshold(event.target.value)}
+                placeholder="Low-stock threshold" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+              <button disabled={busy || !units.length || !baseUnitId}
+                className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                Save and sync product
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {selectedBusinessId && (
+        <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+          <h2 className="mb-3 font-semibold text-gray-900">Cloud products ({products.length})</h2>
+          {products.length ? (
+            <div className="divide-y divide-gray-100">
+              {products.map((product) => (
+                <div key={product.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                  <div>
+                    <p className="font-medium text-gray-900">{product.name}</p>
+                    <p className="text-xs text-gray-500">{product.sku || 'No SKU'} · Revision {product.revision}</p>
+                  </div>
+                  <span className="text-xs text-gray-500">Base unit: {units.find((unit) => unit.id === product.base_unit_id)?.code ?? '—'}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="text-sm text-gray-500">No cloud products yet.</p>}
+        </section>
+      )}
+
+      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 className="mb-3 font-semibold text-gray-900">Device outbox ({businessOutbox.length})</h2>
+        {businessOutbox.length ? (
+          <div className="divide-y divide-gray-100">
+            {businessOutbox.slice(0, 12).map((operation) => (
+              <div key={operation.operationId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-gray-800">{String(operation.payload.name ?? operation.operationType)}</p>
+                  <p className="text-xs text-gray-500">{operation.operationId} · Attempts: {operation.attempts}</p>
+                </div>
+                <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-700">{operation.status.replace('_', ' ')}</span>
+              </div>
+            ))}
+          </div>
+        ) : <p className="text-sm text-gray-500">No queued operations for this business.</p>}
+      </section>
+    </div>
+  );
+}
