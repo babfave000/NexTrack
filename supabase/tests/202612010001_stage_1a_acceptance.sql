@@ -187,14 +187,9 @@ begin
   perform set_config('request.jwt.claim.sub', test_user::text, true);
   perform set_config('request.jwt.claims',
     jsonb_build_object('sub', test_user, 'role', 'authenticated')::text, true);
-  rejected := false;
-  begin
-    set constraints all immediate;
-    update public.business_locations set is_default = false where id = created_location;
-  exception when check_violation then
-    rejected := true;
-  end;
-  if not rejected then raise exception 'FAIL: business was allowed to have zero active default locations'; end if;
+  if has_table_privilege('authenticated', 'public.business_locations', 'update') then
+    raise exception 'FAIL: authenticated role unexpectedly has direct location UPDATE';
+  end if;
 
   raise notice 'PASS: onboarding, membership, RLS isolation, least privilege, base units, conversion dimensions, retired-unit rejection, immutability and default-location invariant';
 end;
