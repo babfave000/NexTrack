@@ -493,17 +493,9 @@ class NexTrackDB extends Dexie {
       salesOrders: '++id, customer, date, status, paymentStatus, userId, organizationId',
       purchaseOrders: '++id, supplier, date, status, paymentStatus, userId, organizationId',
       invoices: '++id, relatedOrderId, type, date, userId, organizationId',
-      inventoryHistory: '++id, productId, date, reason, userId, organizationId',
-      categories: '++id, name, userId, organizationId',
-      brands: '++id, name, userId, organizationId',
-      suppliers: '++id, name, address, userId, organizationId, createdAt, updatedAt',
-      userProfile: 'id, userId, organizationId, website, socialLinks, logoUrl',
-      settings: '&key, value, userId, organizationId',
-      changeLeft: '++id, orderId, customerName, status, createdAt, userId, organizationId',
-      syncOperations: '++id, &operationId, actorUserId, businessId, status, enqueueSequence, createdAt',
-    }).upgrade(async (trans) => {
-      // Preserve unscoped records from an earlier preview without assigning
-      // them to whichever account happens to sign in after the upgrade.
+      inventoryHistory: '++id, productId, date,    }).upgrade(async (trans) => {
+      // Preserve any v9 preview operations whose actor identity is absent.
+      // Never attribute another account's queued write to the current user.
       await trans.table('syncOperations').toCollection().modify((operation) => {
         if (!operation.actorUserId) {
           operation.actorUserId = '';
@@ -512,6 +504,7 @@ class NexTrackDB extends Dexie {
           operation.updatedAt = new Date();
         }
       });
+    });
     });
 
     // Version 10 - Scope durable outbox operations to the authenticated cloud user.
