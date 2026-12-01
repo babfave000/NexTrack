@@ -78,12 +78,12 @@ export async function enqueueProductCreate(input: QueueProductCreateInput): Prom
       }
     }
 
-    const actorOperations = await db.syncOperations.where('actorUserId').equals(data.user.id).sortBy('enqueueSequence');
+    const actorOperations = await db.syncOperations.where('actorUserId').equals(data.session.user.id).sortBy('enqueueSequence');
     const latest = actorOperations[actorOperations.length - 1];
     const now = new Date();
     const operation: SyncOperation = {
       operationId: createOperationId(),
-      actorUserId: data.user.id,
+      actorUserId: data.session.user.id,
       businessId: input.businessId,
       operationType: 'catalogue.product.create',
       aggregateKey: `product:create:${input.businessId}:${input.sku?.trim().toLowerCase() || input.name.trim().toLowerCase()}`,
