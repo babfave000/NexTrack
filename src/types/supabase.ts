@@ -217,7 +217,7 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
-      create_business: {
+      create_catalogue_product_idempotent: {\n        Args: {\n          p_operation_id: string;\n          p_business_id: string;\n          p_name: string;\n          p_base_unit_id: string;\n          p_description?: string | null;\n          p_sku?: string | null;\n          p_barcode?: string | null;\n          p_brand?: string | null;\n          p_category?: string | null;\n          p_supplier_name?: string | null;\n          p_low_stock_threshold?: number;\n        };\n        Returns: Json;\n      };\n      create_business: {
         Args: {
           p_name: string;
           p_currency_code: string;
