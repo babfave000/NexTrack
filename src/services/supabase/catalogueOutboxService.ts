@@ -118,13 +118,16 @@ export async function enqueueProductCreate(input: QueueProductCreateInput): Prom
  * RPC enforces membership, validates the product, and records an idempotent
  * receipt in the same transaction as the product insert.
  */
-export async function syncCatalogueOutbox(): Promise<OutboxSyncResult> {
+export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSyncResult> {
   const client = requireSupabase();
   const { data: authData, error: authError } = await client.auth.getUser();
   if (authError) throw authError;
   if (!authData.user) throw new Error('Sign in before synchronising queued catalogue changes.');
 
-  const operations = await db.syncOperations.where('actorUserId').equals(authData.user.id).sortBy('enqueueSequence');
+  const actorOperations = await db.syncOperations.where('actorUserId').equals(authData.user.id).sortBy('enqueueSequence');
+  const operations = businessId
+    ? actorOperations.filter((operation) => operation.businessId === businessId)
+    : actorOperations;
   const byOperationId = new Map(operations.map((operation) => [operation.operationId, operation]));
   let synced = 0;
 
@@ -204,7 +207,9 @@ export async function syncCatalogueOutbox(): Promise<OutboxSyncResult> {
     }
   }
 
-  const finalOperations = await db.syncOperations.where('actorUserId').equals(authData.user.id).toArray();
+  const finalOperations = businessId
+    ? actorOperations.filter((operation) => operation.businessId === businessId)
+    : await db.syncOperations.where('actorUserId').equals(authData.user.id).toArray();
   return {
     synced,
     pending: finalOperations.filter((item) => item.status === 'pending' || item.status === 'syncing').length,
