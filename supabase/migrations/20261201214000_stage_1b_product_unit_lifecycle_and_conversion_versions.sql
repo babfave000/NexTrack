@@ -284,7 +284,7 @@ begin
     raise exception 'An active product in this business is required' using errcode = 'P0002';
   end if;
 
-  select pu.*, mu.dimension into from_row, from_dimension
+  select pu.* into from_row
     from public.product_units pu
     join public.measurement_units mu
       on mu.business_id = pu.business_id and mu.id = pu.unit_id
@@ -292,8 +292,10 @@ begin
      and pu.id = p_from_product_unit_id and pu.retired_at is null and mu.is_active
    for update of pu;
   if not found then raise exception 'The source product unit is missing, inactive or retired' using errcode = '23503'; end if;
+  select dimension into from_dimension from public.measurement_units
+   where business_id = p_business_id and id = from_row.unit_id;
 
-  select pu.*, mu.dimension into to_row, to_dimension
+  select pu.* into to_row
     from public.product_units pu
     join public.measurement_units mu
       on mu.business_id = pu.business_id and mu.id = pu.unit_id
@@ -301,6 +303,8 @@ begin
      and pu.id = p_to_product_unit_id and pu.retired_at is null and mu.is_active
    for update of pu;
   if not found then raise exception 'The destination product unit is missing, inactive or retired' using errcode = '23503'; end if;
+  select dimension into to_dimension from public.measurement_units
+   where business_id = p_business_id and id = to_row.unit_id;
 
   if from_dimension is distinct from to_dimension then
     raise exception 'Unit conversions must use units with the same measurement dimension'
