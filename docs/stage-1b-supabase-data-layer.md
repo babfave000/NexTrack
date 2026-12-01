@@ -8,9 +8,9 @@ This stage introduces a typed browser client and tenant-scoped services for:
 - creating measurement units and catalogue products.
 
 ## Authentication boundary
-The Stage 1A schema references `auth.users` and authorizes rows using `auth.uid()`. The current application authenticates with Firebase and mirrors users into Dexie. A Firebase UID is not a Supabase Auth UID, and Firebase authentication does not create a Supabase JWT. Therefore these services require a valid Supabase Auth session and intentionally fail closed if one is absent. Never pass Firebase UIDs as Supabase user IDs and never put a Supabase service-role key in browser code.
+Supabase Auth is the only authentication authority. The local Dexie profile is a compatibility/cache record keyed to the Supabase Auth UUID; it does not authenticate the user. Business and catalogue services require a valid Supabase session and fail closed when it is absent. Never pass a local numeric Dexie ID as a cloud identity and never put a Supabase service-role or secret key in browser code.
 
-The next step is a deliberate dual-identity adapter: preserve Firebase/Dexie login and offline behavior while establishing a Supabase Auth session for cloud operations. Existing Firebase users will need a one-time authenticated account-linking flow. No Firebase removal or local data migration is part of this stage.
+Firebase SDK, configuration, auth service and Firestore sync code have been removed. Dexie v8 clears legacy locally stored passwords and session rows. No Firebase account linking or Firebase data migration is required.
 
 ## Environment
 Configure these public browser variables in the app host and local environment:
