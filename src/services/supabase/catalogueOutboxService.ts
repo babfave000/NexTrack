@@ -51,9 +51,11 @@ function isRetryable(error: unknown): boolean {
  */
 export async function enqueueProductCreate(input: QueueProductCreateInput): Promise<SyncOperation> {
   const client = requireSupabase();
-  const { data, error } = await client.auth.getUser();
+  // getSession reads the persisted session locally, so enqueue remains available offline.
+  // The server revalidates the authenticated identity when the operation is delivered.
+  const { data, error } = await client.auth.getSession();
   if (error) throw error;
-  if (!data.user) throw new Error('Sign in to your NexTrack cloud account before queuing catalogue changes.');
+  if (!data.session?.user) throw new Error('Sign in to your NexTrack cloud account before queuing catalogue changes.');
   if (!input.businessId.trim() || !input.baseUnitId.trim()) {
     throw new Error('A business and an existing cloud base unit are required.');
   }
@@ -68,7 +70,7 @@ export async function enqueueProductCreate(input: QueueProductCreateInput): Prom
       throw new Error('Every dependency must be an operation already saved in this outbox.');
     }
     for (const dependency of existing) {
-      if (dependency.actorUserId !== data.user.id) {
+      if (dependency.actorUserId !== data.session.user.id) {
         throw new Error('Operation dependencies must belong to the currently signed-in cloud user.');
       }
       if (dependency.businessId !== input.businessId) {
