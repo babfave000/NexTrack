@@ -35,3 +35,12 @@ Only the Supabase publishable/anon key belongs in the browser. The service-role 
 - Transient/network/auth/rate-limit/server failures remain pending with the same operation UUID. Other validation or authorization failures move to `needs_review`; descendants are blocked rather than silently skipped.
 - The outbox is deliberately scoped to catalogue product creation. Business onboarding and unit creation require online calls in this increment; stock, sales, purchasing and payments are not queued or synced.
 - Existing inventory screens still write to the legacy Dexie product model. The outbox is a tested service foundation and is not yet a full UI cutover or a cross-device pull/merge implementation.
+
+
+## Cloud catalogue UI
+
+The protected `/cloud-catalogue` route exposes the Stage 1A business, measurement-unit and cloud product services. It is intentionally separate from the legacy `/inventory` route so the old local stock/pricing model is not presented as if it were already migrated. Product creates are written to the account-scoped Dexie outbox first, then delivered through the idempotent PostgreSQL RPC when online. The page can retain an already-loaded business and unit selection while offline; initial business/unit discovery and creation still require a connection.
+
+## Migration history alignment
+
+Migration filenames use the exact version identifiers recorded by the connected NexTrack Supabase project's migration history. This keeps local repository migration discovery aligned with the already-applied remote migrations.
