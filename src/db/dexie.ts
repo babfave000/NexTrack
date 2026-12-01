@@ -197,7 +197,7 @@ export interface SyncOperation {
   businessId: string;
   operationType: SyncOperationType;
   aggregateKey: string;
-  payload: Record<string, string | number | null>;
+  payload: Record<string, string | number | boolean | null>;
   dependencyOperationIds: string[];
   enqueueSequence: number;
   status: SyncOperationStatus;
