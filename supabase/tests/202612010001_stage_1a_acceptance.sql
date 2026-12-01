@@ -31,6 +31,7 @@ select set_config('request.jwt.claim.sub', owner_id::text, true),
          jsonb_build_object('sub', owner_id, 'role', 'authenticated')::text, true)
 from pg_temp.stage1a_test_actors;
 
+grant select on pg_temp.stage1a_test_actors to authenticated;
 set local role authenticated;
 
 do $test$
