@@ -14,18 +14,6 @@ export interface CreateBusinessInput {
   legalName?: string | null;
 }
 
-export interface CreateProductInput {
-  businessId: string;
-  name: string;
-  baseUnitId: string;
-  description?: string | null;
-  sku?: string | null;
-  barcode?: string | null;
-  brand?: string | null;
-  category?: string | null;
-  supplierName?: string | null;
-  lowStockThreshold?: number;
-}
 
 async function requireCloudUser() {
   const client = requireSupabase();
@@ -143,28 +131,4 @@ export async function listUnitConversionVersions(
     .order('created_at', { ascending: false });
   if (error) throw error;
   return data ?? [];
-}
-
-export async function createBusinessProduct(input: CreateProductInput): Promise<Product> {
-  const { client, user } = await requireCloudUser();
-  const { data, error } = await client
-    .from('products')
-    .insert({
-      business_id: input.businessId,
-      name: input.name.trim(),
-      base_unit_id: input.baseUnitId,
-      description: input.description?.trim() || null,
-      sku: input.sku?.trim() || null,
-      barcode: input.barcode?.trim() || null,
-      brand: input.brand?.trim() || null,
-      category: input.category?.trim() || null,
-      supplier_name: input.supplierName?.trim() || null,
-      low_stock_threshold: input.lowStockThreshold ?? 0,
-      created_by: user.id,
-    })
-    .select('*')
-    .single();
-
-  if (error) throw error;
-  return data;
 }
