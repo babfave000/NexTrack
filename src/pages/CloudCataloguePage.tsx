@@ -166,11 +166,16 @@ export default function CloudCataloguePage() {
       setProductDescription('');
       await loadOutbox();
       if (navigator.onLine) {
-        const result = await syncCatalogueOutbox(selectedBusinessId);
+        await syncCatalogueOutbox(selectedBusinessId);
+        const delivered = await db.syncOperations.get(queued.id!);
         await Promise.all([loadSelectedBusiness(selectedBusinessId), loadOutbox()]);
-        setNotice(result.synced
-          ? 'Product accepted by Supabase. The outbox will safely replay the same operation if a response is lost.'
-          : `Operation ${queued.operationId} is saved locally and awaiting delivery.`);
+        if (delivered?.status === 'synced') {
+          setNotice('Product accepted by Supabase. The outbox will safely replay the same operation if a response is lost.');
+        } else if (delivered?.status === 'needs_review' || delivered?.status === 'blocked') {
+          setError(delivered.lastError || 'This operation needs review before it can be delivered.');
+        } else {
+          setNotice(`Operation ${queued.operationId} is saved locally and awaiting delivery.`);
+        }
       } else {
         setNotice('Product operation saved on this device. It will remain queued until you are online.');
       }
