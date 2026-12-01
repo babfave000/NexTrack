@@ -270,6 +270,10 @@ create table public.product_units (
 );
 create index product_units_product_idx on public.product_units(business_id, product_id);
 
+create trigger products_attach_base_unit
+after insert on public.products
+for each row execute function private.attach_product_base_unit();
+
 -- Conversion factors are append-only, versioned records. A new factor means a
 -- new version; old versions are never edited or silently substituted.
 create table public.unit_conversion_versions (
