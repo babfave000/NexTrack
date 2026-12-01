@@ -44,3 +44,8 @@ The protected `/cloud-catalogue` route exposes the Stage 1A business, measuremen
 ## Migration history alignment
 
 Migration filenames use the exact version identifiers recorded by the connected NexTrack Supabase project's migration history. This keeps local repository migration discovery aligned with the already-applied remote migrations.
+
+
+## Database security notes
+
+The public `create_business` and `create_catalogue_product_idempotent` RPCs intentionally use `SECURITY DEFINER` because they perform atomic writes that span protected rows and private receipt storage. Both use an empty fixed search path, explicitly require `auth.uid()`, and enforce business capability checks. Their execute grants are restricted to `authenticated`; anon has no execute grant. Internal receipt helpers are not executable by client roles, and the private receipt table has RLS enabled with no client table grants or policies. The Supabase advisor reports the expected SECURITY DEFINER warning for these two authenticated RPCs and an informational RLS-without-policy notice for the inaccessible private receipt table.
