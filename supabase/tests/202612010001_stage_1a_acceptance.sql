@@ -76,7 +76,7 @@ begin
    where business_id = created_business and id = created_location and is_active and is_default;
   if default_count <> 1 then raise exception 'FAIL: default location not created'; end if;
 
-  if not public.has_business_capability(created_business, 'catalog.create') then
+  if not private.has_business_capability(created_business, 'catalog.create') then
     raise exception 'FAIL: owner is missing catalogue create capability';
   end if;
   if has_table_privilege('anon', 'public.businesses', 'select') then
