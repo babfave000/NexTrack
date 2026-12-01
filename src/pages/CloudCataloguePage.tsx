@@ -5,8 +5,17 @@ import {
   listBusinessProducts,
   listMeasurementUnits,
   listMyBusinesses,
+  listProductUnits,
+  listUnitConversionVersions,
 } from '../services/supabase/businessService';
-import { enqueueProductCreate, enqueueProductUpdate, syncCatalogueOutbox } from '../services/supabase/catalogueOutboxService';
+import {
+  enqueueProductCreate,
+  enqueueProductUpdate,
+  enqueueProductUnitAttach,
+  enqueueProductUnitRetire,
+  enqueueUnitConversion,
+  syncCatalogueOutbox,
+} from '../services/supabase/catalogueOutboxService';
 import { db, type SyncOperation } from '../db/dexie';
 import { useAuth } from '../hooks/useAuth';
 import type { Database } from '../types/supabase';
@@ -14,6 +23,8 @@ import type { Database } from '../types/supabase';
 type Business = Database['public']['Tables']['businesses']['Row'];
 type Product = Database['public']['Tables']['products']['Row'];
 type MeasurementUnit = Database['public']['Tables']['measurement_units']['Row'];
+type ProductUnit = Database['public']['Tables']['product_units']['Row'];
+type UnitConversionVersion = Database['public']['Tables']['unit_conversion_versions']['Row'];
 
 export default function CloudCataloguePage() {
   const { user } = useAuth();
@@ -22,6 +33,16 @@ export default function CloudCataloguePage() {
   const [selectedBusinessId, setSelectedBusinessId] = useState('');
   const [units, setUnits] = useState<MeasurementUnit[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [managingProduct, setManagingProduct] = useState<Product | null>(null);
+  const [productUnits, setProductUnits] = useState<ProductUnit[]>([]);
+  const [conversionVersions, setConversionVersions] = useState<UnitConversionVersion[]>([]);
+  const [attachUnitId, setAttachUnitId] = useState('');
+  const [attachPurchase, setAttachPurchase] = useState(true);
+  const [attachSales, setAttachSales] = useState(true);
+  const [conversionFromId, setConversionFromId] = useState('');
+  const [conversionToId, setConversionToId] = useState('');
+  const [conversionFactor, setConversionFactor] = useState('1');
+  const [conversionReason, setConversionReason] = useState('Initial conversion');
   const [outbox, setOutbox] = useState<SyncOperation[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -145,9 +166,14 @@ export default function CloudCataloguePage() {
         name: unitName,
         dimension: unitDimension,
       });
-      setUnits((current) => [...current, unit].sort((a, b) => a.name.localeCompare(b.name)));
-      setBaseUnitId(unit.id);
-      setNotice('Measurement unit created.');
+      await loadOutbox();
+      if (unit) {
+        setUnits((current) => [...current, unit].sort((a, b) => a.name.localeCompare(b.name)));
+        setBaseUnitId(unit.id);
+        setNotice('Measurement unit created and accepted by Supabase.');
+      } else {
+        setNotice('Measurement unit saved to the device outbox. It will become available after Supabase accepts it.');
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unit creation failed.');
     } finally {
@@ -260,6 +286,121 @@ export default function CloudCataloguePage() {
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save product edit.');
+      await loadOutbox();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadProductUnitData = async (product: Product) => {
+    if (!selectedBusinessId) return;
+    const [unitRows, conversionRows] = await Promise.all([
+      listProductUnits(selectedBusinessId, product.id),
+      listUnitConversionVersions(selectedBusinessId, product.id),
+    ]);
+    setProductUnits(unitRows);
+    setConversionVersions(conversionRows);
+    setManagingProduct(product);
+    setAttachUnitId('');
+    setConversionFromId(unitRows[0]?.id ?? '');
+    setConversionToId(unitRows[1]?.id ?? '');
+  };
+
+  const handleAttachProductUnit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedBusinessId || !managingProduct || !attachUnitId) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const queued = await enqueueProductUnitAttach({
+        businessId: selectedBusinessId,
+        productId: managingProduct.id,
+        unitId: attachUnitId,
+        isPurchaseUnit: attachPurchase,
+        isSalesUnit: attachSales,
+      });
+      await loadOutbox();
+      if (navigator.onLine) {
+        await syncCatalogueOutbox(selectedBusinessId);
+        const delivered = await db.syncOperations.get(queued.id!);
+        await Promise.all([loadProductUnitData(managingProduct), loadOutbox()]);
+        if (delivered?.status === 'synced') setNotice('Product unit attached.');
+        else if (delivered?.status === 'needs_review' || delivered?.status === 'blocked') setError(delivered.lastError || 'Unit attachment needs review.');
+        else setNotice('Unit attachment is queued and awaiting delivery.');
+      } else {
+        setNotice('Unit attachment saved locally and awaiting delivery.');
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to attach product unit.');
+      await loadOutbox();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRetireProductUnit = async (unit: ProductUnit) => {
+    if (!selectedBusinessId || !managingProduct) return;
+    if (unit.unit_id === managingProduct.base_unit_id) {
+      setError('The product base unit cannot be retired.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const queued = await enqueueProductUnitRetire({
+        businessId: selectedBusinessId,
+        productId: managingProduct.id,
+        productUnitId: unit.id,
+      });
+      await loadOutbox();
+      if (navigator.onLine) {
+        await syncCatalogueOutbox(selectedBusinessId);
+        const delivered = await db.syncOperations.get(queued.id!);
+        await Promise.all([loadProductUnitData(managingProduct), loadOutbox()]);
+        if (delivered?.status === 'synced') setNotice('Product unit retired. Historical conversions remain preserved.');
+        else if (delivered?.status === 'needs_review' || delivered?.status === 'blocked') setError(delivered.lastError || 'Unit retirement needs review.');
+        else setNotice('Unit retirement is queued and awaiting delivery.');
+      } else {
+        setNotice('Unit retirement saved locally and awaiting delivery.');
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to retire product unit.');
+      await loadOutbox();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCreateConversion = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedBusinessId || !managingProduct || !conversionFromId || !conversionToId) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const queued = await enqueueUnitConversion({
+        businessId: selectedBusinessId,
+        productId: managingProduct.id,
+        fromProductUnitId: conversionFromId,
+        toProductUnitId: conversionToId,
+        factor: conversionFactor,
+        recordedReason: conversionReason,
+      });
+      await loadOutbox();
+      if (navigator.onLine) {
+        await syncCatalogueOutbox(selectedBusinessId);
+        const delivered = await db.syncOperations.get(queued.id!);
+        await Promise.all([loadProductUnitData(managingProduct), loadOutbox()]);
+        if (delivered?.status === 'synced') setNotice('New immutable conversion version recorded.');
+        else if (delivered?.status === 'needs_review' || delivered?.status === 'blocked') setError(delivered.lastError || 'Conversion creation needs review.');
+        else setNotice('Conversion version is queued and awaiting delivery.');
+      } else {
+        setNotice('Conversion version saved locally and awaiting delivery.');
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to create conversion version.');
       await loadOutbox();
     } finally {
       setBusy(false);
@@ -445,6 +586,104 @@ export default function CloudCataloguePage() {
         </section>
       )}
 
+      {managingProduct && selectedBusinessId && (
+        <section className="mt-6 rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-gray-900">Units and conversions · {managingProduct.name}</h2>
+              <p className="text-xs text-gray-500">Base unit: {units.find((unit) => unit.id === managingProduct.base_unit_id)?.name ?? 'Base unit'} · Conversion factor means destination units per one source unit.</p>
+            </div>
+            <button type="button" onClick={() => setManagingProduct(null)} disabled={busy}
+              className="rounded-md border border-gray-300 px-3 py-1.5 text-xs">Close</button>
+          </div>
+          <div className="mb-5 space-y-2">
+            {productUnits.map((productUnit) => {
+              const measurementUnit = units.find((unit) => unit.id === productUnit.unit_id);
+              return (
+                <div key={productUnit.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-gray-50 p-3 text-sm">
+                  <div>
+                    <p className="font-medium text-gray-800">{measurementUnit?.name ?? productUnit.unit_id}</p>
+                    <p className="text-xs text-gray-500">
+                      {measurementUnit?.code ?? '—'} · {productUnit.unit_id === managingProduct.base_unit_id ? 'Base unit' : 'Additional unit'}
+                      {productUnit.is_purchase_unit ? ' · Purchase' : ''}
+                      {productUnit.is_sales_unit ? ' · Sales' : ''}
+                      {productUnit.retired_at ? ' · Retired' : ''}
+                    </p>
+                  </div>
+                  {productUnit.unit_id !== managingProduct.base_unit_id && !productUnit.retired_at && (
+                    <button type="button" onClick={() => void handleRetireProductUnit(productUnit)}
+                      disabled={busy} className="rounded-md border border-amber-300 px-3 py-1.5 text-xs text-amber-800 disabled:opacity-50">
+                      Retire
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <form onSubmit={handleAttachProductUnit} className="mb-6 grid gap-3 rounded-lg border border-gray-200 p-3 sm:grid-cols-2">
+            <h3 className="font-medium text-gray-800 sm:col-span-2">Attach an existing measurement unit</h3>
+            <select required value={attachUnitId} onChange={(event) => setAttachUnitId(event.target.value)}
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+              <option value="">Choose a unit</option>
+              {units.filter((unit) => unit.dimension === units.find((base) => base.id === managingProduct.base_unit_id)?.dimension
+                && !productUnits.some((linked) => linked.unit_id === unit.id)
+              ).map((unit) => <option key={unit.id} value={unit.id}>{unit.name} ({unit.code})</option>)}
+            </select>
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+              <label className="flex items-center gap-2"><input type="checkbox" checked={attachPurchase} onChange={(event) => setAttachPurchase(event.target.checked)} /> Purchase</label>
+              <label className="flex items-center gap-2"><input type="checkbox" checked={attachSales} onChange={(event) => setAttachSales(event.target.checked)} /> Sales</label>
+            </div>
+            <button disabled={busy || !attachUnitId || (!attachPurchase && !attachSales)}
+              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">
+              Attach unit
+            </button>
+          </form>
+          <form onSubmit={handleCreateConversion} className="mb-6 grid gap-3 rounded-lg border border-gray-200 p-3 sm:grid-cols-2">
+            <h3 className="font-medium text-gray-800 sm:col-span-2">Record conversion version</h3>
+            <select required value={conversionFromId} onChange={(event) => setConversionFromId(event.target.value)}
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+              <option value="">From unit</option>
+              {productUnits.filter((unit) => !unit.retired_at).map((unit) => (
+                <option key={unit.id} value={unit.id}>{units.find((measure) => measure.id === unit.unit_id)?.name ?? unit.unit_id}</option>
+              ))}
+            </select>
+            <select required value={conversionToId} onChange={(event) => setConversionToId(event.target.value)}
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm">
+              <option value="">To unit</option>
+              {productUnits.filter((unit) => !unit.retired_at).map((unit) => (
+                <option key={unit.id} value={unit.id}>{units.find((measure) => measure.id === unit.unit_id)?.name ?? unit.unit_id}</option>
+              ))}
+            </select>
+            <input required value={conversionFactor} onChange={(event) => setConversionFactor(event.target.value)}
+              placeholder="Destination units per source unit (e.g. 12)" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input required value={conversionReason} onChange={(event) => setConversionReason(event.target.value)}
+              placeholder="Reason for this conversion version" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <button disabled={busy || !conversionFromId || !conversionToId || conversionFromId === conversionToId}
+              className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">
+              Record immutable conversion
+            </button>
+          </form>
+          <div>
+            <h3 className="mb-2 font-medium text-gray-800">Conversion history</h3>
+            {conversionVersions.length ? (
+              <div className="divide-y divide-gray-100">
+                {conversionVersions.map((version) => (
+                  <div key={version.id} className="py-2 text-sm">
+                    <p className="font-medium text-gray-800">
+                      {units.find((unit) => unit.id === productUnits.find((linked) => linked.id === version.from_product_unit_id)?.unit_id)?.code ?? 'From'}
+                      {' → '}
+                      {units.find((unit) => unit.id === productUnits.find((linked) => linked.id === version.to_product_unit_id)?.unit_id)?.code ?? 'To'}
+                      {' · v'}{version.version}{' · ×'}{version.factor}
+                    </p>
+                    <p className="text-xs text-gray-500">{version.recorded_reason} · {new Date(version.created_at).toLocaleString()}</p>
+                  </div>
+                ))}
+              </div>
+            ) : <p className="text-sm text-gray-500">No conversion versions recorded yet.</p>}
+          </div>
+        </section>
+      )}
+
       {selectedBusinessId && (
         <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <h2 className="mb-3 font-semibold text-gray-900">Cloud products ({products.length})</h2>
@@ -466,6 +705,12 @@ export default function CloudCataloguePage() {
                       )}
                       className="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 disabled:opacity-50">
                       Edit
+                    </button>
+                    <button type="button" onClick={() => void loadProductUnitData(product).catch((cause) =>
+                      setError(cause instanceof Error ? cause.message : 'Unable to load product units.')
+                    )} disabled={busy}
+                      className="rounded-md border border-emerald-700 px-3 py-1.5 text-xs font-medium text-emerald-800 disabled:opacity-50">
+                      Units
                     </button>
                   </div>
                 </div>
