@@ -84,17 +84,17 @@ begin
   end if;
 
   conversion_one := public.create_unit_conversion_version_idempotent(
-    conversion_op, bid, product_id, case_product_unit_id, base_product_unit_id,
+    conversion_op, bid, v_product_id, case_product_unit_id, base_product_unit_id,
     12, 'One case contains twelve each', '{}'::uuid[]
   );
   conversion_replay := public.create_unit_conversion_version_idempotent(
-    conversion_op, bid, product_id, case_product_unit_id, base_product_unit_id,
+    conversion_op, bid, v_product_id, case_product_unit_id, base_product_unit_id,
     12, 'One case contains twelve each', '{}'::uuid[]
   );
   if conversion_one <> conversion_replay then raise exception 'FAIL: conversion replay differs'; end if;
 
   conversion_two := public.create_unit_conversion_version_idempotent(
-    gen_random_uuid(), bid, product_id, case_product_unit_id, base_product_unit_id,
+    gen_random_uuid(), bid, v_product_id, case_product_unit_id, base_product_unit_id,
     10, 'Corrected case pack size', '{}'::uuid[]
   );
   if (conversion_one->>'version')::integer <> 1
@@ -104,7 +104,7 @@ begin
 
   begin
     perform public.attach_product_unit_idempotent(
-      gen_random_uuid(), bid, product_id, kg_unit_id, true, false, '{}'::uuid[]
+      gen_random_uuid(), bid, v_product_id, kg_unit_id, true, false, '{}'::uuid[]
     );
   exception when check_violation then
     incompatible_attach_rejected := true;
@@ -115,7 +115,7 @@ begin
 
   begin
     perform public.retire_product_unit_idempotent(
-      gen_random_uuid(), bid, product_id, base_product_unit_id, '{}'::uuid[]
+      gen_random_uuid(), bid, v_product_id, base_product_unit_id, '{}'::uuid[]
     );
   exception when object_not_in_prerequisite_state then
     base_retire_rejected := true;
@@ -123,13 +123,13 @@ begin
   if not base_retire_rejected then raise exception 'FAIL: base unit retirement was accepted'; end if;
 
   retired := public.retire_product_unit_idempotent(
-    gen_random_uuid(), bid, product_id, case_product_unit_id, '{}'::uuid[]
+    gen_random_uuid(), bid, v_product_id, case_product_unit_id, '{}'::uuid[]
   );
   if retired->>'retired_at' is null then raise exception 'FAIL: product unit was not retired'; end if;
 
   begin
     perform public.create_unit_conversion_version_idempotent(
-      gen_random_uuid(), bid, product_id, case_product_unit_id, base_product_unit_id,
+      gen_random_uuid(), bid, v_product_id, case_product_unit_id, base_product_unit_id,
       12, 'Must not use retired unit', '{}'::uuid[]
     );
   exception when foreign_key_violation then
