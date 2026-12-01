@@ -6,7 +6,7 @@ import {
   listMeasurementUnits,
   listMyBusinesses,
 } from '../services/supabase/businessService';
-import { enqueueProductCreate, syncCatalogueOutbox } from '../services/supabase/catalogueOutboxService';
+import { enqueueProductCreate, enqueueProductUpdate, syncCatalogueOutbox } from '../services/supabase/catalogueOutboxService';
 import { db, type SyncOperation } from '../db/dexie';
 import { useAuth } from '../hooks/useAuth';
 import type { Database } from '../types/supabase';
@@ -39,6 +39,15 @@ export default function CloudCataloguePage() {
   const [productDescription, setProductDescription] = useState('');
   const [baseUnitId, setBaseUnitId] = useState('');
   const [lowStockThreshold, setLowStockThreshold] = useState('0');
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editSku, setEditSku] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editBarcode, setEditBarcode] = useState('');
+  const [editBrand, setEditBrand] = useState('');
+  const [editCategory, setEditCategory] = useState('');
+  const [editSupplier, setEditSupplier] = useState('');
+  const [editLowStockThreshold, setEditLowStockThreshold] = useState('0');
 
   const selectedBusiness = useMemo(
     () => businesses.find((business) => business.id === selectedBusinessId) ?? null,
@@ -181,6 +190,69 @@ export default function CloudCataloguePage() {
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to queue product.');
+      await loadOutbox();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const beginProductEdit = (product: Product) => {
+    setEditingProduct(product);
+    setEditName(product.name);
+    setEditSku(product.sku ?? '');
+    setEditDescription(product.description ?? '');
+    setEditBarcode(product.barcode ?? '');
+    setEditBrand(product.brand ?? '');
+    setEditCategory(product.category ?? '');
+    setEditSupplier(product.supplier_name ?? '');
+    setEditLowStockThreshold(String(product.low_stock_threshold));
+    setError('');
+    setNotice(`Editing revision ${product.revision}. If someone saves a newer revision first, this edit will be rejected for review.`);
+  };
+
+  const cancelProductEdit = () => {
+    setEditingProduct(null);
+    setNotice('');
+  };
+
+  const handleSaveProductEdit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!editingProduct || !selectedBusinessId) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const queued = await enqueueProductUpdate({
+        businessId: selectedBusinessId,
+        productId: editingProduct.id,
+        expectedRevision: editingProduct.revision,
+        name: editName,
+        sku: editSku || null,
+        description: editDescription || null,
+        barcode: editBarcode || null,
+        brand: editBrand || null,
+        category: editCategory || null,
+        supplierName: editSupplier || null,
+        lowStockThreshold: Number(editLowStockThreshold),
+      });
+      await loadOutbox();
+      if (navigator.onLine) {
+        await syncCatalogueOutbox(selectedBusinessId);
+        const delivered = await db.syncOperations.get(queued.id!);
+        await Promise.all([loadSelectedBusiness(selectedBusinessId), loadOutbox()]);
+        if (delivered?.status === 'synced') {
+          setEditingProduct(null);
+          setNotice('Product updated. The database accepted the expected revision and returned the new revision.');
+        } else if (delivered?.status === 'needs_review' || delivered?.status === 'blocked') {
+          setError(delivered.lastError || 'This product edit needs review.');
+        } else {
+          setNotice(`Product edit ${queued.operationId} is saved locally and awaiting delivery.`);
+        }
+      } else {
+        setNotice('Product edit saved on this device. It will be checked against the product revision when online.');
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to save product edit.');
       await loadOutbox();
     } finally {
       setBusy(false);
@@ -330,6 +402,42 @@ export default function CloudCataloguePage() {
         </div>
       )}
 
+      {editingProduct && (
+        <section className="mt-6 rounded-xl border border-emerald-200 bg-white p-5 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold text-gray-900">Edit {editingProduct.name}</h2>
+              <p className="text-xs text-gray-500">Expected database revision: {editingProduct.revision}. Base unit cannot be changed here.</p>
+            </div>
+            <button type="button" onClick={cancelProductEdit} disabled={busy}
+              className="rounded-md border border-gray-300 px-3 py-1.5 text-xs">Cancel</button>
+          </div>
+          <form onSubmit={handleSaveProductEdit} className="grid gap-3 sm:grid-cols-2">
+            <input required value={editName} onChange={(event) => setEditName(event.target.value)}
+              placeholder="Product name" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={editSku} onChange={(event) => setEditSku(event.target.value)}
+              placeholder="SKU" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={editBarcode} onChange={(event) => setEditBarcode(event.target.value)}
+              placeholder="Barcode" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={editBrand} onChange={(event) => setEditBrand(event.target.value)}
+              placeholder="Brand" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={editCategory} onChange={(event) => setEditCategory(event.target.value)}
+              placeholder="Category" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input value={editSupplier} onChange={(event) => setEditSupplier(event.target.value)}
+              placeholder="Supplier" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <input type="number" min="0" step="0.001" value={editLowStockThreshold}
+              onChange={(event) => setEditLowStockThreshold(event.target.value)}
+              placeholder="Low-stock threshold" className="rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+            <textarea value={editDescription} onChange={(event) => setEditDescription(event.target.value)}
+              placeholder="Description" rows={2} className="rounded-lg border border-gray-300 px-3 py-2 text-sm sm:col-span-2" />
+            <button disabled={busy || !editName.trim()}
+              className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:col-span-2">
+              {busy ? 'Saving…' : 'Save product changes'}
+            </button>
+          </form>
+        </section>
+      )}
+
       {selectedBusinessId && (
         <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
           <h2 className="mb-3 font-semibold text-gray-900">Cloud products ({products.length})</h2>
@@ -341,7 +449,14 @@ export default function CloudCataloguePage() {
                     <p className="font-medium text-gray-900">{product.name}</p>
                     <p className="text-xs text-gray-500">{product.sku || 'No SKU'} · Revision {product.revision}</p>
                   </div>
-                  <span className="text-xs text-gray-500">Base unit: {units.find((unit) => unit.id === product.base_unit_id)?.code ?? '—'}</span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-gray-500">Base unit: {units.find((unit) => unit.id === product.base_unit_id)?.code ?? '—'}</span>
+                    <button type="button" onClick={() => beginProductEdit(product)}
+                      disabled={busy || !product.is_active}
+                      className="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 disabled:opacity-50">
+                      Edit
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
