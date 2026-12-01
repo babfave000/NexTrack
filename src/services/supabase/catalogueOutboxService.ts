@@ -1,6 +1,5 @@
 import { db, type SyncOperation, type SyncOperationStatus } from '../../db/dexie';
 import { requireSupabase } from '../../lib/supabase';
-import { generateUuid } from '../../db/uuid';
 
 export interface QueueProductCreateInput {
   businessId: string;
@@ -21,6 +20,19 @@ export interface OutboxSyncResult {
   pending: number;
   blocked: number;
   needsReview: number;
+}
+
+function createOperationId(): string {
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Secure random UUID generation is unavailable in this browser.');
+  }
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'));
+  return [hex.slice(0, 4).join(''), hex.slice(4, 6).join(''), hex.slice(6, 8).join(''), hex.slice(8, 10).join(''), hex.slice(10, 16).join('')].join('-');
 }
 
 function isRetryable(error: unknown): boolean {
@@ -56,15 +68,20 @@ export async function enqueueProductCreate(input: QueueProductCreateInput): Prom
       throw new Error('Every dependency must be an operation already saved in this outbox.');
     }
     for (const dependency of existing) {
+      if (dependency.actorUserId !== data.user.id) {
+        throw new Error('Operation dependencies must belong to the currently signed-in cloud user.');
+      }
       if (dependency.businessId !== input.businessId) {
         throw new Error('Cross-business operation dependencies are not allowed.');
       }
     }
 
-    const latest = await db.syncOperations.orderBy('enqueueSequence').last();
+    const actorOperations = await db.syncOperations.where('actorUserId').equals(data.user.id).sortBy('enqueueSequence');
+    const latest = actorOperations[actorOperations.length - 1];
     const now = new Date();
     const operation: SyncOperation = {
-      operationId: generateUuid(),
+      operationId: createOperationId(),
+      actorUserId: data.user.id,
       businessId: input.businessId,
       operationType: 'catalogue.product.create',
       aggregateKey: `product:create:${input.businessId}:${input.sku?.trim().toLowerCase() || input.name.trim().toLowerCase()}`,
@@ -105,7 +122,7 @@ export async function syncCatalogueOutbox(): Promise<OutboxSyncResult> {
   if (authError) throw authError;
   if (!authData.user) throw new Error('Sign in before synchronising queued catalogue changes.');
 
-  const operations = await db.syncOperations.orderBy('enqueueSequence').toArray();
+  const operations = await db.syncOperations.where('actorUserId').equals(authData.user.id).sortBy('enqueueSequence');
   const byOperationId = new Map(operations.map((operation) => [operation.operationId, operation]));
   let synced = 0;
 
@@ -185,7 +202,7 @@ export async function syncCatalogueOutbox(): Promise<OutboxSyncResult> {
     }
   }
 
-  const finalOperations = await db.syncOperations.toArray();
+  const finalOperations = await db.syncOperations.where('actorUserId').equals(authData.user.id).toArray();
   return {
     synced,
     pending: finalOperations.filter((item) => item.status === 'pending' || item.status === 'syncing').length,
