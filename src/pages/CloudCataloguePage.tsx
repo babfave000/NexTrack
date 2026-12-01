@@ -358,6 +358,7 @@ export default function CloudCataloguePage() {
                 <div className="min-w-0">
                   <p className="truncate font-medium text-gray-800">{String(operation.payload.name ?? operation.operationType)}</p>
                   <p className="text-xs text-gray-500">{operation.operationId} · Attempts: {operation.attempts}</p>
+                  {operation.lastError && <p className="mt-1 text-xs text-amber-700">{operation.lastError}</p>}
                 </div>
                 <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-700">{operation.status.replace('_', ' ')}</span>
               </div>
