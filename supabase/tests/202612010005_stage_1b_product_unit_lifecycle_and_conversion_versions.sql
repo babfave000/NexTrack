@@ -25,7 +25,7 @@ declare
   each_unit_id uuid;
   case_unit_id uuid;
   kg_unit_id uuid;
-  product_id uuid;
+  v_product_id uuid;
   base_product_unit_id uuid;
   case_product_unit_id uuid;
   unit_created jsonb;
@@ -70,12 +70,12 @@ begin
     product_op, bid, 'Unit Test Product', each_unit_id,
     null, 'UNIT-001', null, null, null, null, 0, '{}'::uuid[]
   );
-  product_id := (product_created->>'id')::uuid;
+  v_product_id := (product_created->>'id')::uuid;
   select id into base_product_unit_id from public.product_units
-   where business_id=bid and product_id=product_id and unit_id=each_unit_id;
+   where business_id=bid and product_id=v_product_id and unit_id=each_unit_id;
 
   attached := public.attach_product_unit_idempotent(
-    attach_op, bid, product_id, case_unit_id, true, true, '{}'::uuid[]
+    attach_op, bid, v_product_id, case_unit_id, true, true, '{}'::uuid[]
   );
   case_product_unit_id := (attached->>'id')::uuid;
   if not (attached->>'is_purchase_unit')::boolean
@@ -140,7 +140,7 @@ begin
   end if;
 
   select count(*) into conversion_count from public.unit_conversion_versions
-   where business_id=bid and product_id=product_id;
+   where business_id=bid and product_id=v_product_id;
   if conversion_count <> 2 then
     raise exception 'FAIL: historical conversion versions were not preserved';
   end if;
