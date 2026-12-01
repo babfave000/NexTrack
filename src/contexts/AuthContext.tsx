@@ -4,7 +4,7 @@ import type { Session as SupabaseSession, User as SupabaseUser } from '@supabase
 import { db } from '../db/dexie';
 import type { User, Session, UserProfile } from '../db/dexie';
 import { initializeDatabase } from '../utils/dataMigration';
-import { requireSupabase } from '../lib/supabase';
+import { isSupabaseConfigured, requireSupabase } from '../lib/supabase';
 
 interface AuthContextType {
   user: User | null;
@@ -150,6 +150,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   useEffect(() => {
     if (!dbInitialized) return;
     let active = true;
+    if (!isSupabaseConfigured) {
+      setIsLoading(false);
+      console.error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
+      return () => { active = false; };
+    }
     const client = requireSupabase();
     const { data: { subscription } } = client.auth.onAuthStateChange((_event, authSession) => {
       if (!active) return;
