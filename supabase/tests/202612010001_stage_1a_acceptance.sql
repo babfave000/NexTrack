@@ -79,8 +79,8 @@ begin
   if not public.has_business_capability(created_business, 'catalog.create') then
     raise exception 'FAIL: owner is missing catalogue create capability';
   end if;
-  if not has_table_privilege('anon', 'public.businesses', 'select') then
-    -- Expected false; this branch is intentionally unreachable.
+  if has_table_privilege('anon', 'public.businesses', 'select') then
+    -- Anonymous access must remain disabled.
     raise exception 'FAIL: anon unexpectedly has business SELECT';
   end if;
   if has_table_privilege('authenticated', 'public.unit_conversion_versions', 'delete') then
