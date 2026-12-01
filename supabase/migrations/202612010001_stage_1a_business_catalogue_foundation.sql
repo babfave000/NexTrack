@@ -86,17 +86,16 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $$
-declare
+as 'declare
   affected_business uuid;
 begin
-  if tg_op = 'INSERT' then
+  if tg_op = ''INSERT'' then
     affected_business := new.business_id;
     update public.businesses
        set guard_version = guard_version + 1, updated_at = now()
      where id = affected_business;
     return new;
-  elsif tg_op = 'DELETE' then
+  elsif tg_op = ''DELETE'' then
     affected_business := old.business_id;
     update public.businesses
        set guard_version = guard_version + 1, updated_at = now()
@@ -113,8 +112,7 @@ begin
     end if;
     return new;
   end if;
-end;
-$$;
+end;'
 revoke all on function private.bump_business_location_guard() from public, anon, authenticated;
 create trigger business_locations_guard_bump
 after insert or update or delete on public.business_locations
@@ -125,8 +123,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $$
-declare
+as 'declare
   target_id uuid;
   business_active boolean;
   defaults_count bigint;
@@ -140,13 +137,12 @@ begin
       from public.business_locations
      where business_id = target_id and is_active and is_default;
     if defaults_count <> 1 then
-      raise exception 'Active business % must have exactly one active default location (found %)',
-        target_id, defaults_count using errcode = '23514';
+      raise exception ''Active business % must have exactly one active default location (found %)'',
+        target_id, defaults_count using errcode = ''23514'';
     end if;
   end if;
   return null;
-end;
-$$;
+end;'
 revoke all on function private.assert_business_default_location() from public, anon, authenticated;
 create constraint trigger business_requires_default_location
 after insert or update of is_active on public.businesses
@@ -158,37 +154,35 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $$
-declare
+as 'declare
   target_id uuid;
   business_active boolean;
   defaults_count bigint;
 begin
-  target_id := case when tg_op = 'DELETE' then old.business_id else new.business_id end;
+  target_id := case when tg_op = ''DELETE'' then old.business_id else new.business_id end;
   select is_active into business_active from public.businesses where id = target_id;
   if coalesce(business_active, false) then
     select count(*) into defaults_count
       from public.business_locations
      where business_id = target_id and is_active and is_default;
     if defaults_count <> 1 then
-      raise exception 'Active business % must have exactly one active default location (found %)',
-        target_id, defaults_count using errcode = '23514';
+      raise exception ''Active business % must have exactly one active default location (found %)'',
+        target_id, defaults_count using errcode = ''23514'';
     end if;
   end if;
-  if tg_op = 'UPDATE' and old.business_id is distinct from new.business_id then
+  if tg_op = ''UPDATE'' and old.business_id is distinct from new.business_id then
     select is_active into business_active from public.businesses where id = old.business_id;
     if coalesce(business_active, false) then
       select count(*) into defaults_count from public.business_locations
        where business_id = old.business_id and is_active and is_default;
       if defaults_count <> 1 then
-        raise exception 'Active business % must have exactly one active default location (found %)',
-          old.business_id, defaults_count using errcode = '23514';
+        raise exception ''Active business % must have exactly one active default location (found %)'',
+          old.business_id, defaults_count using errcode = ''23514'';
       end if;
     end if;
   end if;
   return null;
-end;
-$$;
+end;'
 revoke all on function private.assert_location_parent_default() from public, anon, authenticated;
 create constraint trigger location_requires_parent_default
 after insert or update or delete on public.business_locations
@@ -302,12 +296,10 @@ create or replace function private.reject_conversion_mutation()
 returns trigger
 language plpgsql
 set search_path = ''
-as $$
-begin
-  raise exception 'Unit conversion versions are immutable; create a new version instead'
-    using errcode = '55000';
-end;
-$$;
+as 'begin
+  raise exception ''Unit conversion versions are immutable; create a new version instead''
+    using errcode = ''55000'';
+end;'
 revoke all on function private.reject_conversion_mutation() from public, anon, authenticated;
 create trigger unit_conversion_versions_immutable
 before update or delete on public.unit_conversion_versions
@@ -317,12 +309,10 @@ create or replace function private.touch_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
-as $$
-begin
+as 'begin
   new.updated_at := now();
   return new;
-end;
-$$;
+end;'
 revoke all on function private.touch_updated_at() from public, anon, authenticated;
 create trigger businesses_touch_updated_at before update on public.businesses
 for each row execute function private.touch_updated_at();
@@ -340,8 +330,7 @@ language sql
 stable
 security definer
 set search_path = ''
-as $$
-  select exists (
+as '  select exists (
     select 1
       from public.business_memberships m
       join public.role_capabilities rc on rc.role = m.role
@@ -349,8 +338,7 @@ as $$
        and m.user_id = (select auth.uid())
        and m.is_active
        and rc.capability_code = p_capability
-  );
-$$;
+  );'
 revoke all on function public.has_business_capability(uuid, text) from public, anon;
 grant execute on function public.has_business_capability(uuid, text) to authenticated;
 
@@ -372,31 +360,30 @@ returns table (business_id uuid, location_id uuid)
 language plpgsql
 security definer
 set search_path = ''
-as $$
-declare
+as 'declare
   actor uuid := auth.uid();
   new_business_id uuid;
   new_location_id uuid;
 begin
   if actor is null then
-    raise exception 'Authentication required' using errcode = '28000';
+    raise exception ''Authentication required'' using errcode = ''28000'';
   end if;
   if p_name is null or length(btrim(p_name)) not between 1 and 160 then
-    raise exception 'Business name must be between 1 and 160 characters' using errcode = '22023';
+    raise exception ''Business name must be between 1 and 160 characters'' using errcode = ''22023'';
   end if;
-  if p_currency_code is null or p_currency_code !~ '^[A-Z]{3}$' then
-    raise exception 'Currency code must be a three-letter uppercase ISO-style code' using errcode = '22023';
+  if p_currency_code is null or p_currency_code !~ ''^[A-Z]{3}$'' then
+    raise exception ''Currency code must be a three-letter uppercase ISO-style code'' using errcode = ''22023'';
   end if;
   if p_default_location_name is null or length(btrim(p_default_location_name)) not between 1 and 120 then
-    raise exception 'Default location name must be between 1 and 120 characters' using errcode = '22023';
+    raise exception ''Default location name must be between 1 and 120 characters'' using errcode = ''22023'';
   end if;
 
   insert into public.businesses(name, legal_name, currency_code, created_by)
-  values (btrim(p_name), nullif(btrim(p_legal_name), ''), p_currency_code, actor)
+  values (btrim(p_name), nullif(btrim(p_legal_name), ''''), p_currency_code, actor)
   returning id into new_business_id;
 
   insert into public.business_memberships(business_id, user_id, role)
-  values (new_business_id, actor, 'owner');
+  values (new_business_id, actor, ''owner'');
 
   insert into public.business_settings(business_id)
   values (new_business_id);
@@ -406,8 +393,7 @@ begin
   returning id into new_location_id;
 
   return query select new_business_id, new_location_id;
-end;
-$$;
+end;'
 revoke all on function public.create_business(text, text, text, text) from public, anon;
 grant execute on function public.create_business(text, text, text, text) to authenticated;
 
