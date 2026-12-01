@@ -244,7 +244,13 @@ export default function CloudCataloguePage() {
           setEditingProduct(null);
           setNotice('Product updated. The database accepted the expected revision and returned the new revision.');
         } else if (delivered?.status === 'needs_review' || delivered?.status === 'blocked') {
-          setError(delivered.lastError || 'This product edit needs review.');
+          const reason = delivered.lastError || 'This product edit needs review.';
+          if (reason.toLowerCase().includes('revision conflict')) {
+            setEditingProduct(null);
+            setError(`${reason} The latest product data has been refreshed; select Edit again to review the current revision.`);
+          } else {
+            setError(reason);
+          }
         } else {
           setNotice(`Product edit ${queued.operationId} is saved locally and awaiting delivery.`);
         }
