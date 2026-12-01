@@ -115,6 +115,36 @@ export async function createMeasurementUnit(input: {
   return null;
 }
 
+export type ProductUnit = Database['public']['Tables']['product_units']['Row'];
+export type UnitConversionVersion = Database['public']['Tables']['unit_conversion_versions']['Row'];
+
+export async function listProductUnits(businessId: string, productId: string): Promise<ProductUnit[]> {
+  const { client } = await requireCloudUser();
+  const { data, error } = await client
+    .from('product_units')
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('product_id', productId)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function listUnitConversionVersions(
+  businessId: string,
+  productId: string,
+): Promise<UnitConversionVersion[]> {
+  const { client } = await requireCloudUser();
+  const { data, error } = await client
+    .from('unit_conversion_versions')
+    .select('*')
+    .eq('business_id', businessId)
+    .eq('product_id', productId)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return data ?? [];
+}
+
 export async function createBusinessProduct(input: CreateProductInput): Promise<Product> {
   const { client, user } = await requireCloudUser();
   const { data, error } = await client
