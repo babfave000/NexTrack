@@ -249,7 +249,8 @@ export default function CloudCataloguePage() {
           setNotice(`Product edit ${queued.operationId} is saved locally and awaiting delivery.`);
         }
       } else {
-        setNotice('Product edit saved on this device. It will be checked against the product revision when online.');
+        setEditingProduct(null);
+        setNotice('Product edit saved on this device. It will be checked against the product revision when online. Editing is disabled for this product until that operation is accepted or reviewed.');
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to save product edit.');
@@ -452,7 +453,11 @@ export default function CloudCataloguePage() {
                   <div className="flex items-center gap-3">
                     <span className="text-xs text-gray-500">Base unit: {units.find((unit) => unit.id === product.base_unit_id)?.code ?? '—'}</span>
                     <button type="button" onClick={() => beginProductEdit(product)}
-                      disabled={busy || !product.is_active}
+                      disabled={busy || !product.is_active || businessOutbox.some((operation) =>
+                        operation.operationType === 'catalogue.product.update' &&
+                        operation.payload.productId === product.id &&
+                        (operation.status === 'pending' || operation.status === 'syncing')
+                      )}
                       className="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 disabled:opacity-50">
                       Edit
                     </button>
