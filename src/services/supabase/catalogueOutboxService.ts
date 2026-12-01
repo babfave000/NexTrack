@@ -29,6 +29,40 @@ export interface QueueProductUpdateInput {
   lowStockThreshold?: number;
 }
 
+export interface QueueMeasurementUnitInput {
+  businessId: string;
+  code: string;
+  name: string;
+  dimension: string;
+  dependsOn?: string[];
+}
+
+export interface QueueProductUnitAttachInput {
+  businessId: string;
+  productId: string;
+  unitId: string;
+  isPurchaseUnit: boolean;
+  isSalesUnit: boolean;
+  dependsOn?: string[];
+}
+
+export interface QueueProductUnitRetireInput {
+  businessId: string;
+  productId: string;
+  productUnitId: string;
+  dependsOn?: string[];
+}
+
+export interface QueueUnitConversionInput {
+  businessId: string;
+  productId: string;
+  fromProductUnitId: string;
+  toProductUnitId: string;
+  factor: string;
+  recordedReason: string;
+  dependsOn?: string[];
+}
+
 export interface OutboxSyncResult {
   synced: number;
   pending: number;
@@ -47,6 +81,57 @@ function createOperationId(): string {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0'));
   return [hex.slice(0, 4).join(''), hex.slice(4, 6).join(''), hex.slice(6, 8).join(''), hex.slice(8, 10).join(''), hex.slice(10, 16).join('')].join('-');
+}
+
+async function enqueueCatalogueOperation(
+  input: {
+    businessId: string;
+    operationType: SyncOperation['operationType'];
+    aggregateKey: string;
+    payload: SyncOperation['payload'];
+    dependsOn?: string[];
+  },
+): Promise<SyncOperation> {
+  const client = requireSupabase();
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  if (!data.session?.user) throw new Error('Sign in before queuing catalogue changes.');
+  if (!input.businessId.trim()) throw new Error('A business is required.');
+  const dependencies = [...new Set(input.dependsOn ?? [])];
+  return db.transaction('rw', db.syncOperations, async () => {
+    const existing = dependencies.length
+      ? await db.syncOperations.where('operationId').anyOf(dependencies).toArray()
+      : [];
+    if (existing.length !== dependencies.length) {
+      throw new Error('Every dependency must be an operation already saved in this outbox.');
+    }
+    for (const dependency of existing) {
+      if (dependency.actorUserId !== data.session.user.id || dependency.businessId !== input.businessId) {
+        throw new Error('Dependencies must belong to this signed-in user and the same business.');
+      }
+    }
+    const actorOperations = await db.syncOperations.where('actorUserId').equals(data.session.user.id).sortBy('enqueueSequence');
+    const now = new Date();
+    const operation: SyncOperation = {
+      operationId: createOperationId(),
+      actorUserId: data.session.user.id,
+      businessId: input.businessId,
+      operationType: input.operationType,
+      aggregateKey: input.aggregateKey,
+      payload: input.payload,
+      dependencyOperationIds: dependencies,
+      enqueueSequence: (actorOperations[actorOperations.length - 1]?.enqueueSequence ?? 0) + 1,
+      status: 'pending',
+      attempts: 0,
+      lastError: null,
+      result: null,
+      createdAt: now,
+      updatedAt: now,
+      syncedAt: null,
+    };
+    const id = await db.syncOperations.add(operation);
+    return { ...operation, id };
+  });
 }
 
 function isRetryable(error: unknown): boolean {
@@ -177,8 +262,78 @@ export async function enqueueProductUpdate(input: QueueProductUpdateInput): Prom
   });
 }
 
+export async function enqueueMeasurementUnit(input: QueueMeasurementUnitInput): Promise<SyncOperation> {
+  if (!input.code.trim() || !input.name.trim() || !input.dimension.trim()) {
+    throw new Error('Unit code, name and dimension are required.');
+  }
+  return enqueueCatalogueOperation({
+    businessId: input.businessId,
+    operationType: 'catalogue.measurement_unit.create',
+    aggregateKey: `measurement-unit:${input.businessId}:${input.code.trim().toUpperCase()}`,
+    payload: {
+      code: input.code.trim().toUpperCase(),
+      name: input.name.trim(),
+      dimension: input.dimension.trim().toLowerCase(),
+    },
+    dependsOn: input.dependsOn,
+  });
+}
+
+export async function enqueueProductUnitAttach(input: QueueProductUnitAttachInput): Promise<SyncOperation> {
+  if (!input.productId.trim() || !input.unitId.trim() || (!input.isPurchaseUnit && !input.isSalesUnit)) {
+    throw new Error('Product, unit and at least one unit role are required.');
+  }
+  return enqueueCatalogueOperation({
+    businessId: input.businessId,
+    operationType: 'catalogue.product_unit.attach',
+    aggregateKey: `product-units:${input.businessId}:${input.productId}`,
+    payload: {
+      productId: input.productId,
+      unitId: input.unitId,
+      isPurchaseUnit: input.isPurchaseUnit,
+      isSalesUnit: input.isSalesUnit,
+    },
+    dependsOn: input.dependsOn,
+  });
+}
+
+export async function enqueueProductUnitRetire(input: QueueProductUnitRetireInput): Promise<SyncOperation> {
+  if (!input.productId.trim() || !input.productUnitId.trim()) {
+    throw new Error('Product and product-unit IDs are required.');
+  }
+  return enqueueCatalogueOperation({
+    businessId: input.businessId,
+    operationType: 'catalogue.product_unit.retire',
+    aggregateKey: `product-units:${input.businessId}:${input.productId}`,
+    payload: { productId: input.productId, productUnitId: input.productUnitId },
+    dependsOn: input.dependsOn,
+  });
+}
+
+export async function enqueueUnitConversion(input: QueueUnitConversionInput): Promise<SyncOperation> {
+  const factor = input.factor.trim();
+  if (!input.productId.trim() || !input.fromProductUnitId.trim() || !input.toProductUnitId.trim()
+      || input.fromProductUnitId === input.toProductUnitId || !/^\\d+(?:\\.\\d{1,12})?$/.test(factor)
+      || Number(factor) <= 0 || input.recordedReason.trim().length < 3) {
+    throw new Error('Enter two different product units, a positive factor (up to 12 decimal places), and a reason.');
+  }
+  return enqueueCatalogueOperation({
+    businessId: input.businessId,
+    operationType: 'catalogue.unit_conversion.create',
+    aggregateKey: `unit-conversion:${input.businessId}:${input.productId}:${input.fromProductUnitId}:${input.toProductUnitId}`,
+    payload: {
+      productId: input.productId,
+      fromProductUnitId: input.fromProductUnitId,
+      toProductUnitId: input.toProductUnitId,
+      factor,
+      recordedReason: input.recordedReason.trim(),
+    },
+    dependsOn: input.dependsOn,
+  });
+}
+
 /**
- * Deliver queued product-create operations in persisted order. The database
+ * Deliver queued catalogue operations in persisted order. The database
  * RPC enforces membership, validates the product, and records an idempotent
  * receipt in the same transaction as the product insert.
  */
@@ -227,10 +382,13 @@ export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSy
 
     try {
       const payload = operation.payload;
+      const rpcArgs = {
+        p_operation_id: operation.operationId,
+        p_business_id: operation.businessId,
+      };
       const response = operation.operationType === 'catalogue.product.create'
         ? await client.rpc('create_catalogue_product_idempotent', {
-            p_operation_id: operation.operationId,
-            p_business_id: operation.businessId,
+            ...rpcArgs,
             p_name: String(payload.name),
             p_base_unit_id: String(payload.baseUnitId),
             p_description: payload.description === null ? null : String(payload.description ?? ''),
@@ -244,8 +402,7 @@ export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSy
           })
         : operation.operationType === 'catalogue.product.update'
           ? await client.rpc('update_catalogue_product_idempotent', {
-              p_operation_id: operation.operationId,
-              p_business_id: operation.businessId,
+              ...rpcArgs,
               p_product_id: String(payload.productId),
               p_expected_revision: Number(payload.expectedRevision),
               p_name: String(payload.name),
@@ -257,7 +414,41 @@ export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSy
               p_supplier_name: payload.supplierName === null ? null : String(payload.supplierName ?? ''),
               p_low_stock_threshold: Number(payload.lowStockThreshold ?? 0),
             })
-          : null;
+          : operation.operationType === 'catalogue.measurement_unit.create'
+            ? await client.rpc('create_measurement_unit_idempotent', {
+                ...rpcArgs,
+                p_code: String(payload.code),
+                p_name: String(payload.name),
+                p_dimension: String(payload.dimension),
+                p_dependency_operation_ids: operation.dependencyOperationIds,
+              })
+            : operation.operationType === 'catalogue.product_unit.attach'
+              ? await client.rpc('attach_product_unit_idempotent', {
+                  ...rpcArgs,
+                  p_product_id: String(payload.productId),
+                  p_unit_id: String(payload.unitId),
+                  p_is_purchase_unit: Boolean(payload.isPurchaseUnit),
+                  p_is_sales_unit: Boolean(payload.isSalesUnit),
+                  p_dependency_operation_ids: operation.dependencyOperationIds,
+                })
+              : operation.operationType === 'catalogue.product_unit.retire'
+                ? await client.rpc('retire_product_unit_idempotent', {
+                    ...rpcArgs,
+                    p_product_id: String(payload.productId),
+                    p_product_unit_id: String(payload.productUnitId),
+                    p_dependency_operation_ids: operation.dependencyOperationIds,
+                  })
+                : operation.operationType === 'catalogue.unit_conversion.create'
+                  ? await client.rpc('create_unit_conversion_version_idempotent', {
+                      ...rpcArgs,
+                      p_product_id: String(payload.productId),
+                      p_from_product_unit_id: String(payload.fromProductUnitId),
+                      p_to_product_unit_id: String(payload.toProductUnitId),
+                      p_factor: String(payload.factor),
+                      p_recorded_reason: String(payload.recordedReason),
+                      p_dependency_operation_ids: operation.dependencyOperationIds,
+                    })
+                  : null;
       if (!response) throw new Error(`Unsupported queued operation: ${operation.operationType}`);
       const { data, error } = response;
       if (error) throw error;
