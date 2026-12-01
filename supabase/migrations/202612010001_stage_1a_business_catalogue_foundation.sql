@@ -86,17 +86,16 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $fn$
-declare
+as 'declare
   affected_business uuid;
 begin
-  if tg_op = 'INSERT' then
+  if tg_op = ''INSERT'' then
     affected_business := new.business_id;
     update public.businesses
        set guard_version = guard_version + 1, updated_at = now()
      where id = affected_business;
     return new;
-  elsif tg_op = 'DELETE' then
+  elsif tg_op = ''DELETE'' then
     affected_business := old.business_id;
     update public.businesses
        set guard_version = guard_version + 1, updated_at = now()
@@ -124,7 +123,7 @@ create or replace function private.assert_business_default_location()
 returns trigger
 language plpgsql
 security definer
-set search_path = ''
+set search_path = ''''
 as $fn$
 declare
   target_id uuid;
@@ -140,8 +139,8 @@ begin
       from public.business_locations
      where business_id = target_id and is_active and is_default;
     if defaults_count <> 1 then
-      raise exception 'Active business % must have exactly one active default location (found %)',
-        target_id, defaults_count using errcode = '23514';
+      raise exception ''Active business % must have exactly one active default location (found %)'',
+        target_id, defaults_count using errcode = ''23514'';
     end if;
   end if;
   return null;
@@ -157,32 +156,32 @@ create or replace function private.assert_location_parent_default()
 returns trigger
 language plpgsql
 security definer
-set search_path = ''
+set search_path = ''''
 as $fn$
 declare
   target_id uuid;
   business_active boolean;
   defaults_count bigint;
 begin
-  target_id := case when tg_op = 'DELETE' then old.business_id else new.business_id end;
+  target_id := case when tg_op = ''DELETE'' then old.business_id else new.business_id end;
   select is_active into business_active from public.businesses where id = target_id;
   if coalesce(business_active, false) then
     select count(*) into defaults_count
       from public.business_locations
      where business_id = target_id and is_active and is_default;
     if defaults_count <> 1 then
-      raise exception 'Active business % must have exactly one active default location (found %)',
-        target_id, defaults_count using errcode = '23514';
+      raise exception ''Active business % must have exactly one active default location (found %)'',
+        target_id, defaults_count using errcode = ''23514'';
     end if;
   end if;
-  if tg_op = 'UPDATE' and old.business_id is distinct from new.business_id then
+  if tg_op = ''UPDATE'' and old.business_id is distinct from new.business_id then
     select is_active into business_active from public.businesses where id = old.business_id;
     if coalesce(business_active, false) then
       select count(*) into defaults_count from public.business_locations
        where business_id = old.business_id and is_active and is_default;
       if defaults_count <> 1 then
-        raise exception 'Active business % must have exactly one active default location (found %)',
-          old.business_id, defaults_count using errcode = '23514';
+        raise exception ''Active business % must have exactly one active default location (found %)'',
+          old.business_id, defaults_count using errcode = ''23514'';
       end if;
     end if;
   end if;
@@ -241,15 +240,14 @@ create or replace function private.attach_product_base_unit()
 returns trigger
 language plpgsql
 security definer
-set search_path = ''
+set search_path = ''''
 as $fn$
 begin
   insert into public.product_units(
     business_id, product_id, unit_id, is_purchase_unit, is_sales_unit
   ) values (new.business_id, new.id, new.base_unit_id, true, true);
   return new;
-end;
-$fn$;
+end;';
 revoke all on function private.attach_product_base_unit() from public, anon, authenticated;
 
 create table public.product_units (
