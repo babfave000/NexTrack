@@ -1,5 +1,5 @@
 import { requireSupabase } from '../../lib/supabase';
-import { enqueueMeasurementUnit } from './catalogueOutboxService';
+import { enqueueMeasurementUnit, syncCatalogueOutbox } from './catalogueOutboxService';
 import type { Database } from '../../types/supabase';
 import { db } from '../../db/dexie';
 
@@ -100,14 +100,9 @@ export async function createMeasurementUnit(input: {
   code: string;
   name: string;
   dimension: string;
-}): Promise<MeasurementUnit> {
+}): Promise<MeasurementUnit | null> {
   const queued = await enqueueMeasurementUnit(input);
-  const client = requireSupabase();
-  const { data: sessionData, error: sessionError } = await client.auth.getSession();
-  if (sessionError) throw sessionError;
-  if (!sessionData.session?.user) throw new Error('Sign in before creating measurement units.');
   if (typeof navigator !== 'undefined' && navigator.onLine) {
-    const { syncCatalogueOutbox } = await import('./catalogueOutboxService');
     await syncCatalogueOutbox(input.businessId);
     const delivered = await db.syncOperations.get(queued.id!);
     if (delivered?.status === 'synced' && delivered.result) {
@@ -117,7 +112,7 @@ export async function createMeasurementUnit(input: {
       throw new Error(delivered.lastError || 'Measurement unit creation needs review.');
     }
   }
-  throw new Error('Measurement unit creation has been queued locally but is not yet accepted by Supabase. Retry synchronisation before using it.');
+  return null;
 }
 
 export async function createBusinessProduct(input: CreateProductInput): Promise<Product> {
