@@ -86,7 +86,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $fn$$
+as $fn$
 declare
   affected_business uuid;
 begin
@@ -125,7 +125,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $fn$$
+as $fn$
 declare
   target_id uuid;
   business_active boolean;
@@ -158,7 +158,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $fn$$
+as $fn$
 declare
   target_id uuid;
   business_active boolean;
@@ -304,7 +304,7 @@ create or replace function private.reject_conversion_mutation()
 returns trigger
 language plpgsql
 set search_path = ''
-as $fn$$
+as $fn$
 begin
   raise exception 'Unit conversion versions are immutable; create a new version instead'
     using errcode = '55000';
@@ -319,7 +319,7 @@ create or replace function private.touch_updated_at()
 returns trigger
 language plpgsql
 set search_path = ''
-as $fn$$
+as $fn$
 begin
   new.updated_at := now();
   return new;
@@ -342,7 +342,7 @@ language sql
 stable
 security definer
 set search_path = ''
-as $fn$$
+as $fn$
   select exists (
     select 1
       from public.business_memberships m
@@ -374,7 +374,7 @@ returns table (business_id uuid, location_id uuid)
 language plpgsql
 security definer
 set search_path = ''
-as $fn$$
+as $fn$
 declare
   actor uuid := auth.uid();
   new_business_id uuid;
