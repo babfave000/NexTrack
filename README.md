@@ -24,7 +24,7 @@ NexTrack is an offline-first small business accounting and inventory management 
 - **TypeScript** - Type-safe development
 - **Vite** - Lightning-fast build tool
 - **Tailwind CSS** - Responsive, utility-first styling
-- **Firebase Auth** - Secure user authentication
+- **Supabase Auth** - Email/password authentication and managed sessions
 - **Dexie** - IndexedDB wrapper for offline storage
 - **Service Workers** - Progressive Web App support
 
@@ -118,7 +118,7 @@ NexTrack/
 
 ## 🔐 Authentication
 
-NexTrack uses Firebase Authentication with email/password. Users can:
+NexTrack uses Supabase Auth with email/password. Users can:
 - Register a new account
 - Reset forgotten passwords
 - Maintain session across restarts
@@ -126,9 +126,9 @@ NexTrack uses Firebase Authentication with email/password. Users can:
 
 ## 💾 Data Storage
 
-- **Online**: Firebase Realtime Database (when available)
+- **Cloud identity and Stage 1A business catalogue**: Supabase Auth and PostgreSQL
 - **Offline**: IndexedDB via Dexie (always available)
-- **Sync**: Automatic bidirectional sync when reconnected
+- **Offline**: IndexedDB via Dexie remains the local application store; cross-device sync is not yet enabled
 
 ## 📱 PWA Installation
 
@@ -156,12 +156,8 @@ See [PWA_SETUP.md](PWA_SETUP.md) for detailed PWA documentation.
 Create a `.env` file in the root directory:
 
 ```env
-VITE_FIREBASE_API_KEY=your_key
-VITE_FIREBASE_AUTH_DOMAIN=your_auth_domain
-VITE_FIREBASE_PROJECT_ID=your_project_id
-VITE_FIREBASE_STORAGE_BUCKET=your_bucket
-VITE_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-VITE_FIREBASE_APP_ID=your_app_id
+VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
 ```
 
 ### Hot Module Reload (HMR)
@@ -194,7 +190,7 @@ Run the app locally and test the following:
 ### Runtime
 - **react**: UI library
 - **react-router-dom**: Client-side routing
-- **firebase**: Authentication and database
+- **@supabase/supabase-js**: Authentication and PostgreSQL API
 - **dexie**: IndexedDB abstraction
 - **recharts**: Chart library for reports
 - **tailwindcss**: CSS framework
@@ -238,7 +234,7 @@ npm run build
 - **TypeScript 5.8**: Type-safe JavaScript
 - **Vite 7**: Next-gen bundler and dev server
 - **Tailwind CSS 3.4**: Utility-first CSS framework
-- **Firebase 12**: Backend-as-a-service
+- **Supabase**: Authentication and PostgreSQL backend
 - **Dexie**: Lightweight IndexedDB wrapper
 
 ## 🤝 Contributing
