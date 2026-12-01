@@ -85,7 +85,7 @@ create or replace function private.bump_business_location_guard()
 returns trigger
 language plpgsql
 security definer
-set search_path = '';
+set search_path = ''
 as 'declare
   affected_business uuid;
 begin
@@ -122,7 +122,7 @@ create or replace function private.assert_business_default_location()
 returns trigger
 language plpgsql
 security definer
-set search_path = '';
+set search_path = ''
 as 'declare
   target_id uuid;
   business_active boolean;
@@ -153,7 +153,7 @@ create or replace function private.assert_location_parent_default()
 returns trigger
 language plpgsql
 security definer
-set search_path = '';
+set search_path = ''
 as 'declare
   target_id uuid;
   business_active boolean;
@@ -235,7 +235,7 @@ create or replace function private.attach_product_base_unit()
 returns trigger
 language plpgsql
 security definer
-set search_path = '';
+set search_path = ''
 as 'begin
   insert into public.product_units(
     business_id, product_id, unit_id, is_purchase_unit, is_sales_unit
@@ -295,7 +295,7 @@ create index unit_conversion_lookup_idx
 create or replace function private.reject_conversion_mutation()
 returns trigger
 language plpgsql
-set search_path = '';
+set search_path = ''
 as 'begin
   raise exception ''Unit conversion versions are immutable; create a new version instead'';
     using errcode = ''55000'';
@@ -308,7 +308,7 @@ for each row execute function private.reject_conversion_mutation();
 create or replace function private.touch_updated_at()
 returns trigger
 language plpgsql
-set search_path = '';
+set search_path = ''
 as 'begin
   new.updated_at := now();
   return new;
@@ -329,7 +329,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = '';
+set search_path = ''
 as '  select exists (
     select 1
       from public.business_memberships m
@@ -359,7 +359,7 @@ create or replace function public.create_business(
 returns table (business_id uuid, location_id uuid)
 language plpgsql
 security definer
-set search_path = '';
+set search_path = ''
 as 'declare
   actor uuid := auth.uid();
   new_business_id uuid;
