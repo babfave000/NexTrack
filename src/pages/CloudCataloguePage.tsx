@@ -166,7 +166,7 @@ export default function CloudCataloguePage() {
       setProductDescription('');
       await loadOutbox();
       if (navigator.onLine) {
-        const result = await syncCatalogueOutbox();
+        const result = await syncCatalogueOutbox(selectedBusinessId);
         await Promise.all([loadSelectedBusiness(selectedBusinessId), loadOutbox()]);
         setNotice(result.synced
           ? 'Product accepted by Supabase. The outbox will safely replay the same operation if a response is lost.'
@@ -188,7 +188,7 @@ export default function CloudCataloguePage() {
     setNotice('');
     try {
       if (!navigator.onLine) throw new Error('You are offline. Queued operations are safely stored on this device.');
-      const result = await syncCatalogueOutbox();
+      const result = await syncCatalogueOutbox(selectedBusinessId);
       await Promise.all([
         loadOutbox(),
         loadSelectedBusiness(selectedBusinessId),
