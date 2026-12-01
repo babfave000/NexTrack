@@ -49,3 +49,8 @@ Migration filenames use the exact version identifiers recorded by the connected 
 ## Database security notes
 
 The public `create_business` and `create_catalogue_product_idempotent` RPCs intentionally use `SECURITY DEFINER` because they perform atomic writes that span protected rows and private receipt storage. Both use an empty fixed search path, explicitly require `auth.uid()`, and enforce business capability checks. Their execute grants are restricted to `authenticated`; anon has no execute grant. Internal receipt helpers are not executable by client roles, and the private receipt table has RLS enabled with no client table grants or policies. The Supabase advisor reports the expected SECURITY DEFINER warning for these two authenticated RPCs and an informational RLS-without-policy notice for the inaccessible private receipt table.
+
+
+## Revision-checked product editing
+
+The Cloud Catalogue supports edits to descriptive product fields through a separate durable outbox operation. Each edit records the product UUID and revision observed when the edit form was opened. PostgreSQL locks the product row, checks the expected revision, applies the edit and records its idempotency receipt in one transaction. The database increments the revision. A stale edit returns a serialization conflict and is moved to `needs_review`; it is never automatically retried against a newer revision. The product base unit is deliberately immutable through this edit path.
