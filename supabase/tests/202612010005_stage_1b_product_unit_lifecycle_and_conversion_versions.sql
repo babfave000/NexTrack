@@ -44,6 +44,7 @@ declare
   product_op uuid := gen_random_uuid();
   attach_op uuid := gen_random_uuid();
   conversion_op uuid := gen_random_uuid();
+  case_unit_op uuid := gen_random_uuid();
 begin
   select business_id into bid
     from public.create_business('Product Unit Lifecycle Test', 'NGN', 'Main', null);
@@ -58,7 +59,7 @@ begin
   if unit_created <> unit_replay then raise exception 'FAIL: measurement unit replay differs'; end if;
 
   unit_created := public.create_measurement_unit_idempotent(
-    gen_random_uuid(), bid, 'CASE', 'Case', 'count', '{}'::uuid[]
+    case_unit_op, bid, 'CASE', 'Case', 'count', '{}'::uuid[]
   );
   case_unit_id := (unit_created->>'id')::uuid;
   unit_created := public.create_measurement_unit_idempotent(
@@ -75,7 +76,7 @@ begin
    where business_id=bid and product_id=v_product_id and unit_id=each_unit_id;
 
   attached := public.attach_product_unit_idempotent(
-    attach_op, bid, v_product_id, case_unit_id, true, true, '{}'::uuid[]
+    attach_op, bid, v_product_id, case_unit_id, true, true, array[case_unit_op]::uuid[]
   );
   case_product_unit_id := (attached->>'id')::uuid;
   if not (attached->>'is_purchase_unit')::boolean
