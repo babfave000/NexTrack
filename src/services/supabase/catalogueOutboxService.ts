@@ -178,6 +178,7 @@ export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSy
         p_category: payload.category === null ? null : String(payload.category ?? ''),
         p_supplier_name: payload.supplierName === null ? null : String(payload.supplierName ?? ''),
         p_low_stock_threshold: Number(payload.lowStockThreshold ?? 0),
+        p_dependency_operation_ids: operation.dependencyOperationIds,
       });
       if (error) throw error;
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
