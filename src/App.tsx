@@ -4,6 +4,7 @@ import { useAuth } from './hooks/useAuth';
 import { useSettings } from './hooks/useSettings';
 import Dashboard from './pages/Dashboard';
 import Inventory from './pages/Inventory/InventoryPage';
+import CloudCataloguePage from './pages/CloudCataloguePage';
 import SalesPage from './pages/Sales/SalesPage';
 import PurchasePage from './pages/Purchases/PurchasePage';
 import UserProfilePage from './pages/Profile/UserProfilePage';
@@ -27,6 +28,7 @@ import PWAUpdateNotification from './components/PWA/PWAUpdateNotification';
 const MAIN_NAV_LINKS = [
   { path: '/dashboard', label: 'Dashboard' },
   { path: '/inventory', label: 'Inventory' },
+  { path: '/cloud-catalogue', label: 'Cloud Catalogue' },
   { path: '/sales', label: 'Sales Orders' },
   { path: '/purchase', label: 'Purchase Orders' },
   { path: '/reports', label: 'Reports' },
@@ -119,6 +121,11 @@ function AppContent() {
           <Route path="/inventory" element={
             <ProtectedRoute>
               <Inventory />
+            </ProtectedRoute>
+          } />
+          <Route path="/cloud-catalogue" element={
+            <ProtectedRoute>
+              <CloudCataloguePage />
             </ProtectedRoute>
           } />
           <Route path="/sales" element={
