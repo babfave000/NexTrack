@@ -234,6 +234,52 @@ export interface Database {
         };
         Returns: Json;
       };
+      create_measurement_unit_idempotent: {
+        Args: {
+          p_operation_id: string;
+          p_business_id: string;
+          p_code: string;
+          p_name: string;
+          p_dimension: string;
+          p_dependency_operation_ids?: string[];
+        };
+        Returns: Json;
+      };
+      attach_product_unit_idempotent: {
+        Args: {
+          p_operation_id: string;
+          p_business_id: string;
+          p_product_id: string;
+          p_unit_id: string;
+          p_is_purchase_unit: boolean;
+          p_is_sales_unit: boolean;
+          p_dependency_operation_ids?: string[];
+        };
+        Returns: Json;
+      };
+      retire_product_unit_idempotent: {
+        Args: {
+          p_operation_id: string;
+          p_business_id: string;
+          p_product_id: string;
+          p_product_unit_id: string;
+          p_dependency_operation_ids?: string[];
+        };
+        Returns: Json;
+      };
+      create_unit_conversion_version_idempotent: {
+        Args: {
+          p_operation_id: string;
+          p_business_id: string;
+          p_product_id: string;
+          p_from_product_unit_id: string;
+          p_to_product_unit_id: string;
+          p_factor: number;
+          p_recorded_reason: string;
+          p_dependency_operation_ids?: string[];
+        };
+        Returns: Json;
+      };
       update_catalogue_product_idempotent: {
         Args: {
           p_operation_id: string;
