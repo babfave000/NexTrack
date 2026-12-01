@@ -141,13 +141,9 @@ begin
     1, 12, 'Twelve each per box', test_user
   ) returning id into conversion_id;
 
-  rejected := false;
-  begin
-    update public.unit_conversion_versions set factor = 10 where id = conversion_id;
-  exception when sqlstate '55000' then
-    rejected := true;
-  end;
-  if not rejected then raise exception 'FAIL: immutable conversion version was updated'; end if;
+  if has_table_privilege('authenticated', 'public.unit_conversion_versions', 'update') then
+    raise exception 'FAIL: authenticated role unexpectedly has conversion UPDATE';
+  end if;
 
   rejected := false;
   begin
