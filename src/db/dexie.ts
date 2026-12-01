@@ -188,7 +188,7 @@ export interface Setting {
 }
 
 export type SyncOperationStatus = 'pending' | 'syncing' | 'synced' | 'blocked' | 'needs_review';
-export type SyncOperationType = 'catalogue.product.create' | 'catalogue.product.update';
+export type SyncOperationType = 'catalogue.product.create' | 'catalogue.product.update' | 'catalogue.measurement_unit.create' | 'catalogue.product_unit.attach' | 'catalogue.product_unit.retire' | 'catalogue.unit_conversion.create';
 
 export interface SyncOperation {
   id?: number;
