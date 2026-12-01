@@ -12,7 +12,7 @@ interface AuthContextType {
   isLoading: boolean;
   authMode: 'supabase' | 'unknown';
   login: (email: string, password: string) => Promise<{ success: boolean; message: string }>;
-  register: (userData: Omit<User, 'id' | 'createdAt' | 'updatedAt'>) => Promise<{ success: boolean; message: string }>;
+  register: (userData: Omit<User, 'id' | 'createdAt' | 'updatedAt'>) => Promise<{ success: boolean; message: string; requiresEmailConfirmation?: boolean }>;
   logout: () => Promise<void>;
   checkSession: () => Promise<boolean>;
   sendPasswordResetEmail: (email: string) => Promise<{ success: boolean; message: string }>;
@@ -219,6 +219,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
       return {
         success: true,
+        requiresEmailConfirmation: true,
         message: 'Account created. Check your email to confirm your address, then sign in.',
       };
     } catch (error) {
