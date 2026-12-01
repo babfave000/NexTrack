@@ -107,7 +107,7 @@ function AppContent() {
           />
           <Route 
             path="/reset-password" 
-            element={user ? <Navigate to="/dashboard" replace /> : <ResetPassword />} 
+            element={<ResetPassword />} 
           />
           
           {/* Protected Routes */}
