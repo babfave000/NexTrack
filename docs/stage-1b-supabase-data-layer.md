@@ -54,3 +54,10 @@ The public `create_business` and `create_catalogue_product_idempotent` RPCs inte
 ## Revision-checked product editing
 
 The Cloud Catalogue supports edits to descriptive product fields through a separate durable outbox operation. Each edit records the product UUID and revision observed when the edit form was opened. PostgreSQL locks the product row, checks the expected revision, applies the edit and records its idempotency receipt in one transaction. The database increments the revision. A stale edit returns a serialization conflict and is moved to `needs_review`; it is never automatically retried against a newer revision. The product base unit is deliberately immutable through this edit path.
+
+
+## Product purchase/sales units and conversion versions
+
+The Cloud Catalogue can create measurement units through the durable outbox, attach existing units to a product as purchase and/or sales units, retire a product-unit mapping, and record immutable conversion versions. A product's base unit is attached automatically at product creation and cannot be retired. Unit dimensions must match the product base-unit dimension. A conversion factor means the number of destination units represented by one source unit (for example, 1 case = 12 each). Factors are sent as decimal strings and stored as PostgreSQL `numeric(30,12)`.
+
+Every mutation has a stable operation UUID and server receipt. Product-unit mutations serialize on the product row. Conversion versions advance sequentially per directed unit pair; the previous version remains intact. New conversions reject inactive or retired mappings, while historical versions remain readable. Measurement-unit, product-unit and conversion writes are restricted to authenticated RPCs; direct client table inserts/updates/deletes are revoked. The acceptance test covers idempotent unit creation, dependency receipts, dimensional mismatch, base-unit retirement rejection, immutable version progression, replay, and retired-unit rejection.
