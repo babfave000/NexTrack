@@ -85,7 +85,7 @@ create or replace function private.bump_business_location_guard()
 returns trigger
 language plpgsql
 security definer
-set search_path = ''
+set search_path = '';
 as 'declare
   affected_business uuid;
 begin
@@ -112,7 +112,7 @@ begin
     end if;
     return new;
   end if;
-end;'
+end;';
 revoke all on function private.bump_business_location_guard() from public, anon, authenticated;
 create trigger business_locations_guard_bump
 after insert or update or delete on public.business_locations
@@ -122,7 +122,7 @@ create or replace function private.assert_business_default_location()
 returns trigger
 language plpgsql
 security definer
-set search_path = ''
+set search_path = '';
 as 'declare
   target_id uuid;
   business_active boolean;
@@ -142,7 +142,7 @@ begin
     end if;
   end if;
   return null;
-end;'
+end;';
 revoke all on function private.assert_business_default_location() from public, anon, authenticated;
 create constraint trigger business_requires_default_location
 after insert or update of is_active on public.businesses
@@ -153,7 +153,7 @@ create or replace function private.assert_location_parent_default()
 returns trigger
 language plpgsql
 security definer
-set search_path = ''
+set search_path = '';
 as 'declare
   target_id uuid;
   business_active boolean;
@@ -182,7 +182,7 @@ begin
     end if;
   end if;
   return null;
-end;'
+end;';
 revoke all on function private.assert_location_parent_default() from public, anon, authenticated;
 create constraint trigger location_requires_parent_default
 after insert or update or delete on public.business_locations
@@ -235,13 +235,13 @@ create or replace function private.attach_product_base_unit()
 returns trigger
 language plpgsql
 security definer
-set search_path = ''
+set search_path = '';
 as 'begin
   insert into public.product_units(
     business_id, product_id, unit_id, is_purchase_unit, is_sales_unit
   ) values (new.business_id, new.id, new.base_unit_id, true, true);
   return new;
-end;'
+end;';
 revoke all on function private.attach_product_base_unit() from public, anon, authenticated;
 
 create table public.product_units (
@@ -295,11 +295,11 @@ create index unit_conversion_lookup_idx
 create or replace function private.reject_conversion_mutation()
 returns trigger
 language plpgsql
-set search_path = ''
+set search_path = '';
 as 'begin
-  raise exception ''Unit conversion versions are immutable; create a new version instead''
+  raise exception ''Unit conversion versions are immutable; create a new version instead'';
     using errcode = ''55000'';
-end;'
+end;';
 revoke all on function private.reject_conversion_mutation() from public, anon, authenticated;
 create trigger unit_conversion_versions_immutable
 before update or delete on public.unit_conversion_versions
@@ -308,11 +308,11 @@ for each row execute function private.reject_conversion_mutation();
 create or replace function private.touch_updated_at()
 returns trigger
 language plpgsql
-set search_path = ''
+set search_path = '';
 as 'begin
   new.updated_at := now();
   return new;
-end;'
+end;';
 revoke all on function private.touch_updated_at() from public, anon, authenticated;
 create trigger businesses_touch_updated_at before update on public.businesses
 for each row execute function private.touch_updated_at();
@@ -329,7 +329,7 @@ returns boolean
 language sql
 stable
 security definer
-set search_path = ''
+set search_path = '';
 as '  select exists (
     select 1
       from public.business_memberships m
@@ -338,7 +338,7 @@ as '  select exists (
        and m.user_id = (select auth.uid())
        and m.is_active
        and rc.capability_code = p_capability
-  );'
+  );';
 revoke all on function public.has_business_capability(uuid, text) from public, anon;
 grant execute on function public.has_business_capability(uuid, text) to authenticated;
 
@@ -359,7 +359,7 @@ create or replace function public.create_business(
 returns table (business_id uuid, location_id uuid)
 language plpgsql
 security definer
-set search_path = ''
+set search_path = '';
 as 'declare
   actor uuid := auth.uid();
   new_business_id uuid;
@@ -393,7 +393,7 @@ begin
   returning id into new_location_id;
 
   return query select new_business_id, new_location_id;
-end;'
+end;';
 revoke all on function public.create_business(text, text, text, text) from public, anon;
 grant execute on function public.create_business(text, text, text, text) to authenticated;
 
