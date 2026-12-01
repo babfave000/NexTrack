@@ -6,7 +6,7 @@ begin;
 
 do $$
 declare
-  test_user uuid := extensions.gen_random_uuid();
+  test_user uuid := gen_random_uuid();
   created_business uuid;
   created_location uuid;
   membership_count integer;
