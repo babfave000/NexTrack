@@ -187,6 +187,27 @@ export interface Setting {
   organizationId?: number;
 }
 
+export type SyncOperationStatus = 'pending' | 'syncing' | 'synced' | 'blocked' | 'needs_review';
+export type SyncOperationType = 'catalogue.product.create';
+
+export interface SyncOperation {
+  id?: number;
+  operationId: string;
+  businessId: string;
+  operationType: SyncOperationType;
+  aggregateKey: string;
+  payload: Record<string, string | number | null>;
+  dependencyOperationIds: string[];
+  enqueueSequence: number;
+  status: SyncOperationStatus;
+  attempts: number;
+  lastError: string | null;
+  result: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+  syncedAt: Date | null;
+}
+
 export interface ChangeLeft {
   id?: number;
   orderId: number;
@@ -215,7 +236,7 @@ class NexTrackDB extends Dexie {
   suppliers!: Table<Supplier, number>;
   userProfile!: Table<UserProfile, string>;
   settings!: Table<Setting, string>;
-  changeLeft!: Table<ChangeLeft, number>;
+  changeLeft!: Table<ChangeLeft, number>;\n  syncOperations!: Table<SyncOperation, number>;
 
   constructor() {
     super('NexTrackDB', {
@@ -438,6 +459,26 @@ class NexTrackDB extends Dexie {
         }),
         trans.table('sessions').clear(),
       ]);
+    });
+
+    // Version 9 - Durable, business-scoped operation outbox for Supabase sync.
+    this.version(9).stores({
+      users: '++id, &email, createdAt',
+      sessions: '++id, userId, token, expiresAt',
+      organizations: '++id, name, ownerId, createdAt, updatedAt',
+      userOrganizations: '++id, userId, organizationId, role, joinedAt',
+      products: '++id, name, description, sku, brand, category, supplier, costPrice, salePrice, stock, minStock, userId, organizationId, createdAt, updatedAt',
+      salesOrders: '++id, customer, date, status, paymentStatus, userId, organizationId',
+      purchaseOrders: '++id, supplier, date, status, paymentStatus, userId, organizationId',
+      invoices: '++id, relatedOrderId, type, date, userId, organizationId',
+      inventoryHistory: '++id, productId, date, reason, userId, organizationId',
+      categories: '++id, name, userId, organizationId',
+      brands: '++id, name, userId, organizationId',
+      suppliers: '++id, name, address, userId, organizationId, createdAt, updatedAt',
+      userProfile: 'id, userId, organizationId, website, socialLinks, logoUrl',
+      settings: '&key, value, userId, organizationId',
+      changeLeft: '++id, orderId, customerName, status, createdAt, userId, organizationId',
+      syncOperations: '++id, &operationId, businessId, status, enqueueSequence, createdAt',
     });
   }
 
