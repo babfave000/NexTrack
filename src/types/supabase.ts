@@ -274,7 +274,7 @@ export interface Database {
           p_product_id: string;
           p_from_product_unit_id: string;
           p_to_product_unit_id: string;
-          p_factor: number;
+          p_factor: number | string;
           p_recorded_reason: string;
           p_dependency_operation_ids?: string[];
         };
