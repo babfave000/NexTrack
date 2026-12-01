@@ -28,7 +28,7 @@ function isRetryable(error: unknown): boolean {
   const candidate = error as { status?: number; code?: string };
   const status = candidate.status;
   return status === undefined || status === 0 || status === 401 || status === 408 ||
-    status === 409 || status === 429 || (typeof status === 'number' && status >= 500) ||
+    status === 429 || (typeof status === 'number' && status >= 500) ||
     (typeof candidate.code === 'string' && /^(08|40|53|57)/.test(candidate.code));
 }
 
