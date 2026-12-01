@@ -36,7 +36,7 @@ begin
 
   first_result := public.create_catalogue_product_idempotent(
     operation_id, bid, 'Offline Queued Product', unit_id,
-    'Test payload', 'OUTBOX-001', null, null, null, null, 0
+    'Test payload', 'OUTBOX-001', null, null, null, null, 0, '{}'::uuid[]
   );
   replay_result := public.create_catalogue_product_idempotent(
     operation_id, bid, 'Offline Queued Product', unit_id,
