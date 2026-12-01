@@ -12,7 +12,7 @@ interface AuthContextType {
   isLoading: boolean;
   authMode: 'supabase' | 'unknown';
   login: (email: string, password: string) => Promise<{ success: boolean; message: string }>;
-  register: (userData: Omit<User, 'id' | 'createdAt' | 'updatedAt' | 'firebaseUid'>) => Promise<{ success: boolean; message: string }>;
+  register: (userData: Omit<User, 'id' | 'createdAt' | 'updatedAt'>) => Promise<{ success: boolean; message: string }>;
   logout: () => Promise<void>;
   checkSession: () => Promise<boolean>;
   sendPasswordResetEmail: (email: string) => Promise<{ success: boolean; message: string }>;
@@ -200,7 +200,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const register = async (userData: Omit<User, 'id' | 'createdAt' | 'updatedAt' | 'firebaseUid'>) => {
+  const register = async (userData: Omit<User, 'id' | 'createdAt' | 'updatedAt'>) => {
     try {
       setIsLoading(true);
       const client = requireSupabase();
