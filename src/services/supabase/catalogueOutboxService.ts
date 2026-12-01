@@ -15,6 +15,20 @@ export interface QueueProductCreateInput {
   dependsOn?: string[];
 }
 
+export interface QueueProductUpdateInput {
+  businessId: string;
+  productId: string;
+  expectedRevision: number;
+  name: string;
+  description?: string | null;
+  sku?: string | null;
+  barcode?: string | null;
+  brand?: string | null;
+  category?: string | null;
+  supplierName?: string | null;
+  lowStockThreshold?: number;
+}
+
 export interface OutboxSyncResult {
   synced: number;
   pending: number;
@@ -114,6 +128,56 @@ export async function enqueueProductCreate(input: QueueProductCreateInput): Prom
 }
 
 /**
+ * Queue an edit against the exact product revision the user reviewed.
+ * A new operation UUID is generated for every explicit save.
+ */
+export async function enqueueProductUpdate(input: QueueProductUpdateInput): Promise<SyncOperation> {
+  const client = requireSupabase();
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  if (!data.session?.user) throw new Error('Sign in before queuing catalogue changes.');
+  if (!input.businessId.trim() || !input.productId.trim() || input.expectedRevision < 1) {
+    throw new Error('A business, product and valid expected revision are required.');
+  }
+  if (!input.name.trim()) throw new Error('Product name is required.');
+  const actorUserId = data.session.user.id;
+  const now = new Date();
+  return db.transaction('rw', db.syncOperations, async () => {
+    const latest = await db.syncOperations.where('actorUserId').equals(actorUserId).sortBy('enqueueSequence');
+    const operation: SyncOperation = {
+      operationId: createOperationId(),
+      actorUserId,
+      businessId: input.businessId,
+      operationType: 'catalogue.product.update',
+      aggregateKey: `product:${input.businessId}:${input.productId}`,
+      payload: {
+        productId: input.productId,
+        expectedRevision: input.expectedRevision,
+        name: input.name.trim(),
+        description: input.description?.trim() || null,
+        sku: input.sku?.trim() || null,
+        barcode: input.barcode?.trim() || null,
+        brand: input.brand?.trim() || null,
+        category: input.category?.trim() || null,
+        supplierName: input.supplierName?.trim() || null,
+        lowStockThreshold: input.lowStockThreshold ?? 0,
+      },
+      dependencyOperationIds: [],
+      enqueueSequence: (latest[latest.length - 1]?.enqueueSequence ?? 0) + 1,
+      status: 'pending',
+      attempts: 0,
+      lastError: null,
+      result: null,
+      createdAt: now,
+      updatedAt: now,
+      syncedAt: null,
+    };
+    const id = await db.syncOperations.add(operation);
+    return { ...operation, id };
+  });
+}
+
+/**
  * Deliver queued product-create operations in persisted order. The database
  * RPC enforces membership, validates the product, and records an idempotent
  * receipt in the same transaction as the product insert.
@@ -162,24 +226,40 @@ export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSy
     });
 
     try {
-      if (operation.operationType !== 'catalogue.product.create') {
-        throw new Error(`Unsupported queued operation: ${operation.operationType}`);
-      }
       const payload = operation.payload;
-      const { data, error } = await client.rpc('create_catalogue_product_idempotent', {
-        p_operation_id: operation.operationId,
-        p_business_id: operation.businessId,
-        p_name: String(payload.name),
-        p_base_unit_id: String(payload.baseUnitId),
-        p_description: payload.description === null ? null : String(payload.description ?? ''),
-        p_sku: payload.sku === null ? null : String(payload.sku ?? ''),
-        p_barcode: payload.barcode === null ? null : String(payload.barcode ?? ''),
-        p_brand: payload.brand === null ? null : String(payload.brand ?? ''),
-        p_category: payload.category === null ? null : String(payload.category ?? ''),
-        p_supplier_name: payload.supplierName === null ? null : String(payload.supplierName ?? ''),
-        p_low_stock_threshold: Number(payload.lowStockThreshold ?? 0),
-        p_dependency_operation_ids: operation.dependencyOperationIds,
-      });
+      const response = operation.operationType === 'catalogue.product.create'
+        ? await client.rpc('create_catalogue_product_idempotent', {
+            p_operation_id: operation.operationId,
+            p_business_id: operation.businessId,
+            p_name: String(payload.name),
+            p_base_unit_id: String(payload.baseUnitId),
+            p_description: payload.description === null ? null : String(payload.description ?? ''),
+            p_sku: payload.sku === null ? null : String(payload.sku ?? ''),
+            p_barcode: payload.barcode === null ? null : String(payload.barcode ?? ''),
+            p_brand: payload.brand === null ? null : String(payload.brand ?? ''),
+            p_category: payload.category === null ? null : String(payload.category ?? ''),
+            p_supplier_name: payload.supplierName === null ? null : String(payload.supplierName ?? ''),
+            p_low_stock_threshold: Number(payload.lowStockThreshold ?? 0),
+            p_dependency_operation_ids: operation.dependencyOperationIds,
+          })
+        : operation.operationType === 'catalogue.product.update'
+          ? await client.rpc('update_catalogue_product_idempotent', {
+              p_operation_id: operation.operationId,
+              p_business_id: operation.businessId,
+              p_product_id: String(payload.productId),
+              p_expected_revision: Number(payload.expectedRevision),
+              p_name: String(payload.name),
+              p_description: payload.description === null ? null : String(payload.description ?? ''),
+              p_sku: payload.sku === null ? null : String(payload.sku ?? ''),
+              p_barcode: payload.barcode === null ? null : String(payload.barcode ?? ''),
+              p_brand: payload.brand === null ? null : String(payload.brand ?? ''),
+              p_category: payload.category === null ? null : String(payload.category ?? ''),
+              p_supplier_name: payload.supplierName === null ? null : String(payload.supplierName ?? ''),
+              p_low_stock_threshold: Number(payload.lowStockThreshold ?? 0),
+            })
+          : null;
+      if (!response) throw new Error(`Unsupported queued operation: ${operation.operationType}`);
+      const { data, error } = response;
       if (error) throw error;
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
         throw new Error('The server returned an invalid product receipt.');
@@ -196,7 +276,8 @@ export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSy
       synced += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Catalogue sync failed.';
-      const retryable = isRetryable(error);
+      const errorCode = error && typeof error === 'object' ? (error as { code?: string }).code : undefined;
+      const retryable = errorCode !== '40001' && isRetryable(error);
       const nextStatus: SyncOperationStatus = retryable ? 'pending' : 'needs_review';
       await db.syncOperations.update(operation.id!, {
         status: nextStatus,
