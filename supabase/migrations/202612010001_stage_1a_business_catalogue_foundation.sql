@@ -6,10 +6,8 @@ begin;
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
 
-create extension if not exists pgcrypto with schema extensions;
-
 create table public.businesses (
-  id uuid primary key default extensions.gen_random_uuid(),
+  id uuid primary key default gen_random_uuid(),
   name text not null check (length(btrim(name)) between 1 and 160),
   legal_name text,
   currency_code text not null check (currency_code ~ '^[A-Z]{3}$'),
@@ -21,7 +19,7 @@ create table public.businesses (
 );
 
 create table public.business_memberships (
-  id uuid primary key default extensions.gen_random_uuid(),
+  id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete restrict,
   user_id uuid not null references auth.users(id) on delete restrict,
   role text not null check (role in ('owner','staff')),
@@ -67,7 +65,7 @@ values
 on conflict do nothing;
 
 create table public.business_locations (
-  id uuid primary key default extensions.gen_random_uuid(),
+  id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete restrict,
   name text not null check (length(btrim(name)) between 1 and 120),
   address text,
@@ -198,7 +196,7 @@ deferrable initially deferred
 for each row execute function private.assert_location_parent_default();
 
 create table public.measurement_units (
-  id uuid primary key default extensions.gen_random_uuid(),
+  id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete restrict,
   code text not null check (length(btrim(code)) between 1 and 32),
   name text not null check (length(btrim(name)) between 1 and 80),
@@ -210,7 +208,7 @@ create table public.measurement_units (
 );
 
 create table public.products (
-  id uuid primary key default extensions.gen_random_uuid(),
+  id uuid primary key default gen_random_uuid(),
   business_id uuid not null references public.businesses(id) on delete restrict,
   name text not null check (length(btrim(name)) between 1 and 180),
   description text,
@@ -237,8 +235,25 @@ create unique index products_business_sku_active_uq
 create index products_business_name_idx
   on public.products(business_id, lower(name));
 
+-- Every product is immediately anchored to its base unit. Additional purchase
+-- and sales units can be attached afterwards without a split-transaction gap.
+create or replace function private.attach_product_base_unit()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  insert into public.product_units(
+    business_id, product_id, unit_id, is_purchase_unit, is_sales_unit
+  ) values (new.business_id, new.id, new.base_unit_id, true, true);
+  return new;
+end;
+$;
+revoke all on function private.attach_product_base_unit() from public, anon, authenticated;
+
 create table public.product_units (
-  id uuid primary key default extensions.gen_random_uuid(),
+  id uuid primary key default gen_random_uuid(),
   business_id uuid not null,
   product_id uuid not null,
   unit_id uuid not null,
@@ -258,7 +273,7 @@ create index product_units_product_idx on public.product_units(business_id, prod
 -- Conversion factors are append-only, versioned records. A new factor means a
 -- new version; old versions are never edited or silently substituted.
 create table public.unit_conversion_versions (
-  id uuid primary key default extensions.gen_random_uuid(),
+  id uuid primary key default gen_random_uuid(),
   business_id uuid not null,
   product_id uuid not null,
   from_product_unit_id uuid not null,
