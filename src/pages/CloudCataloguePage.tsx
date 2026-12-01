@@ -417,6 +417,10 @@ export default function CloudCataloguePage() {
       await Promise.all([
         loadOutbox(),
         loadSelectedBusiness(selectedBusinessId),
+        ...(managingProduct ? [
+          listProductUnits(selectedBusinessId, managingProduct.id).then(setProductUnits),
+          listUnitConversionVersions(selectedBusinessId, managingProduct.id).then(setConversionVersions),
+        ] : []),
       ]);
       setNotice(`Sync finished: ${result.synced} accepted, ${result.pending} pending, ${result.blocked} blocked, ${result.needsReview} need review.`);
     } catch (cause) {
@@ -425,7 +429,7 @@ export default function CloudCataloguePage() {
     } finally {
       setBusy(false);
     }
-  }, [loadOutbox, loadSelectedBusiness, selectedBusinessId]);
+  }, [loadOutbox, loadSelectedBusiness, selectedBusinessId, managingProduct]);
 
   useEffect(() => {
     const onOnline = () => { void handleSync(); };
