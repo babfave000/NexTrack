@@ -234,6 +234,23 @@ export interface Database {
         };
         Returns: Json;
       };
+      update_catalogue_product_idempotent: {
+        Args: {
+          p_operation_id: string;
+          p_business_id: string;
+          p_product_id: string;
+          p_expected_revision: number;
+          p_name: string;
+          p_description: string | null;
+          p_sku: string | null;
+          p_barcode: string | null;
+          p_brand: string | null;
+          p_category: string | null;
+          p_supplier_name: string | null;
+          p_low_stock_threshold: number;
+        };
+        Returns: Json;
+      };
       create_business: {
         Args: {
           p_name: string;
