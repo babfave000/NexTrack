@@ -24,3 +24,14 @@ Only the Supabase publishable/anon key belongs in the browser. The service-role 
 - Product creation requires an existing base measurement unit; the database trigger attaches it as the default purchase/sales unit.
 - Product stock, cost and selling prices are deliberately not written here. Inventory and financial posting remain outside Stage 1A/1B.
 - All reads/writes remain protected by database RLS and capability checks.
+
+
+## Durable catalogue outbox
+
+- Dexie v9 stores durable, business-scoped operations with stable UUIDs, enqueue sequence, dependencies, attempts, delivery state and server result.
+- `enqueueProductCreate` persists a product-create operation before network delivery. It rejects missing, cross-business or not-yet-persisted dependencies.
+- `syncCatalogueOutbox` processes operations sequentially and only delivers an operation after all dependencies have server-accepted receipts.
+- Product creation uses `create_catalogue_product_idempotent`. The server locks each (user, operation UUID), compares the complete canonical payload on replay, and records the receipt atomically with the product insert. A retry after a lost response returns the original product instead of inserting a duplicate.
+- Transient/network/auth/rate-limit/server failures remain pending with the same operation UUID. Other validation or authorization failures move to `needs_review`; descendants are blocked rather than silently skipped.
+- The outbox is deliberately scoped to catalogue product creation. Business onboarding and unit creation require online calls in this increment; stock, sales, purchasing and payments are not queued or synced.
+- Existing inventory screens still write to the legacy Dexie product model. The outbox is a tested service foundation and is not yet a full UI cutover or a cross-device pull/merge implementation.
