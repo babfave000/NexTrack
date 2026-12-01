@@ -14,7 +14,6 @@ export interface User {
   password: string;
   name: string;
   role: UserRole;
-  firebaseUid?: string;
   /** Stable cloud identity, generated on the client so records can be created offline. */
   uuid?: string;
   createdAt: Date;
@@ -46,7 +45,6 @@ export interface UserOrganization {
 }
 
 export interface Product {
-  firebaseUid?: string;
   category: string;
   id?: number;
   name: string;
@@ -396,9 +394,28 @@ class NexTrackDB extends Dexie {
       });
     });
 
-    // Version 7 - Add firebaseUid field to users for Firebase Auth integration
+    // Version 7 - Legacy Firebase identity index (removed in version 8)
     this.version(7).stores({
       users: '++id, &email, firebaseUid, createdAt',
+      sessions: '++id, userId, token, expiresAt',
+      organizations: '++id, name, ownerId, createdAt, updatedAt',
+      userOrganizations: '++id, userId, organizationId, role, joinedAt',
+      products: '++id, name, description, sku, brand, category, supplier, costPrice, salePrice, stock, minStock, userId, organizationId, createdAt, updatedAt',
+      salesOrders: '++id, customer, date, status, paymentStatus, userId, organizationId',
+      purchaseOrders: '++id, supplier, date, status, paymentStatus, userId, organizationId',
+      invoices: '++id, relatedOrderId, type, date, userId, organizationId',
+      inventoryHistory: '++id, productId, date, reason, userId, organizationId',
+      categories: '++id, name, userId, organizationId',
+      brands: '++id, name, userId, organizationId',
+      suppliers: '++id, name, address, userId, organizationId, createdAt, updatedAt',
+      userProfile: 'id, userId, organizationId, website, socialLinks, logoUrl',
+      settings: '&key, value, userId, organizationId',
+      changeLeft: '++id, orderId, customerName, status, createdAt, userId, organizationId',
+    });
+
+    // Version 8 - Remove the obsolete Firebase identity index.
+    this.version(8).stores({
+      users: '++id, &email, createdAt',
       sessions: '++id, userId, token, expiresAt',
       organizations: '++id, name, ownerId, createdAt, updatedAt',
       userOrganizations: '++id, userId, organizationId, role, joinedAt',
