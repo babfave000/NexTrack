@@ -236,7 +236,8 @@ class NexTrackDB extends Dexie {
   suppliers!: Table<Supplier, number>;
   userProfile!: Table<UserProfile, string>;
   settings!: Table<Setting, string>;
-  changeLeft!: Table<ChangeLeft, number>;\n  syncOperations!: Table<SyncOperation, number>;
+  changeLeft!: Table<ChangeLeft, number>;
+  syncOperations!: Table<SyncOperation, number>;
 
   constructor() {
     super('NexTrackDB', {
