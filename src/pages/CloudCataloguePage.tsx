@@ -182,7 +182,7 @@ export default function CloudCataloguePage() {
     }
   };
 
-  const handleSync = async () => {
+  const handleSync = useCallback(async () => {
     setBusy(true);
     setError('');
     setNotice('');
@@ -200,13 +200,13 @@ export default function CloudCataloguePage() {
     } finally {
       setBusy(false);
     }
-  };
+  }, [loadOutbox, loadSelectedBusiness, selectedBusinessId]);
 
   useEffect(() => {
     const onOnline = () => { void handleSync(); };
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
-  });
+  }, [handleSync]);
 
   const businessOutbox = outbox.filter((operation) => operation.businessId === selectedBusinessId);
   const pendingCount = businessOutbox.filter((operation) =>
