@@ -15,6 +15,7 @@ export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [resetMode, setResetMode] = useState(false);
   const [resetSending, setResetSending] = useState(false);
+  const [emailConfirmationPending, setEmailConfirmationPending] = useState(false);
   const { login, register, isLoading, sendPasswordResetEmail } = useAuth();
   const navigate = useNavigate();
 
@@ -79,7 +80,8 @@ export default function LoginForm() {
     }
 
     try {
-      let result: { success: boolean; message: string };
+      let result: { success: boolean; message: string; requiresEmailConfirmation?: boolean };
+      setEmailConfirmationPending(false);
       
       if (isLogin) {
         result = await login(email, password);
@@ -101,6 +103,11 @@ export default function LoginForm() {
           setPassword('');
           setName('');
         }
+        if (result.requiresEmailConfirmation) {
+          setIsLogin(true);
+          setEmailConfirmationPending(true);
+          return;
+        }
         setTimeout(() => {
           navigate('/dashboard');
         }, 1500);
@@ -120,6 +127,7 @@ export default function LoginForm() {
     setRole('user');
     setError('');
     setSuccess('');
+    setEmailConfirmationPending(false);
     setShowPassword(false);
     setIsLogin(!isLogin);
   };
@@ -425,7 +433,7 @@ export default function LoginForm() {
                       type="submit"
                       disabled={
                         (resetMode ? resetSending : isLoading) ||
-                        (!resetMode && !!success && isLogin)
+                        (!resetMode && !!success && isLogin && !emailConfirmationPending)
                       }
                       className="group relative w-full flex justify-center py-4 px-6 border border-transparent text-base font-semibold rounded-2xl text-white focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-200 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 shadow-lg shadow-emerald-600/25 hover:shadow-xl hover:shadow-emerald-600/30 hover:-translate-y-0.5"
                     >
