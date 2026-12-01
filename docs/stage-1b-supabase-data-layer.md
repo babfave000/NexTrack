@@ -28,7 +28,7 @@ Only the Supabase publishable/anon key belongs in the browser. The service-role 
 
 ## Durable catalogue outbox
 
-- Dexie v9 stores durable, business-scoped operations with stable UUIDs, enqueue sequence, dependencies, attempts, delivery state and server result.
+- Dexie v10 stores durable operations scoped to both the Supabase user UUID and business UUID, with cryptographically generated operation IDs, enqueue sequence, dependencies, attempts, delivery state and server result. Legacy preview queue rows without an attributable user are preserved as `needs_review` rather than reassigned.
 - `enqueueProductCreate` persists a product-create operation before network delivery. It rejects missing, cross-business or not-yet-persisted dependencies.
 - `syncCatalogueOutbox` processes operations sequentially and only delivers an operation after all dependencies have server-accepted receipts.
 - Product creation uses `create_catalogue_product_idempotent`. The server locks each (user, operation UUID), compares the complete canonical payload on replay, and records the receipt atomically with the product insert. A retry after a lost response returns the original product instead of inserting a duplicate.
