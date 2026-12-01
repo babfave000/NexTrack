@@ -230,6 +230,7 @@ export interface Database {
           p_category?: string | null;
           p_supplier_name?: string | null;
           p_low_stock_threshold?: number;
+          p_dependency_operation_ids?: string[];
         };
         Returns: Json;
       };
