@@ -430,6 +430,14 @@ class NexTrackDB extends Dexie {
       userProfile: 'id, userId, organizationId, website, socialLinks, logoUrl',
       settings: '&key, value, userId, organizationId',
       changeLeft: '++id, orderId, customerName, status, createdAt, userId, organizationId',
+    }).upgrade(async (trans) => {
+      // Remove legacy locally stored credentials and Firebase sessions.
+      await Promise.all([
+        trans.table('users').toCollection().modify((user) => {
+          user.password = '';
+        }),
+        trans.table('sessions').clear(),
+      ]);
     });
   }
 
