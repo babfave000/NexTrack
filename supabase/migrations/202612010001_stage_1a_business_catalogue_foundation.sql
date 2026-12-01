@@ -297,7 +297,7 @@ returns trigger
 language plpgsql
 set search_path = ''
 as 'begin
-  raise exception ''Unit conversion versions are immutable; create a new version instead'';
+  raise exception ''Unit conversion versions are immutable; create a new version instead''
     using errcode = ''55000'';
 end;';
 revoke all on function private.reject_conversion_mutation() from public, anon, authenticated;
