@@ -34,7 +34,6 @@ const ProductForm: React.FC<ProductFormProps> = ({
     category: '',
     lowStockThreshold: 0,
     userId: 0,
-    firebaseUid: undefined as string | undefined,
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -60,7 +59,6 @@ const ProductForm: React.FC<ProductFormProps> = ({
         category: product.category || '',
         lowStockThreshold: product.lowStockThreshold ?? 0,
         userId: product.userId || 0,
-        firebaseUid: product.firebaseUid ?? undefined,
       });
       autoSkuLastGeneratedFrom.current = product.name || '';
     }

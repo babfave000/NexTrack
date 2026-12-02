@@ -14,7 +14,6 @@ export interface User {
   password: string;
   name: string;
   role: UserRole;
-  firebaseUid?: string;
   /** Stable cloud identity, generated on the client so records can be created offline. */
   uuid?: string;
   createdAt: Date;
@@ -46,7 +45,6 @@ export interface UserOrganization {
 }
 
 export interface Product {
-  firebaseUid?: string;
   category: string;
   id?: number;
   name: string;
@@ -189,6 +187,28 @@ export interface Setting {
   organizationId?: number;
 }
 
+export type SyncOperationStatus = 'pending' | 'syncing' | 'synced' | 'blocked' | 'needs_review';
+export type SyncOperationType = 'catalogue.product.create' | 'catalogue.product.update' | 'catalogue.measurement_unit.create' | 'catalogue.product_unit.attach' | 'catalogue.product_unit.retire' | 'catalogue.unit_conversion.create' | 'inventory.opening.post';
+
+export interface SyncOperation {
+  id?: number;
+  operationId: string;
+  actorUserId: string;
+  businessId: string;
+  operationType: SyncOperationType;
+  aggregateKey: string;
+  payload: Record<string, string | number | boolean | null>;
+  dependencyOperationIds: string[];
+  enqueueSequence: number;
+  status: SyncOperationStatus;
+  attempts: number;
+  lastError: string | null;
+  result: Record<string, unknown> | null;
+  createdAt: Date;
+  updatedAt: Date;
+  syncedAt: Date | null;
+}
+
 export interface ChangeLeft {
   id?: number;
   orderId: number;
@@ -218,6 +238,7 @@ class NexTrackDB extends Dexie {
   userProfile!: Table<UserProfile, string>;
   settings!: Table<Setting, string>;
   changeLeft!: Table<ChangeLeft, number>;
+  syncOperations!: Table<SyncOperation, number>;
 
   constructor() {
     super('NexTrackDB', {
@@ -396,7 +417,7 @@ class NexTrackDB extends Dexie {
       });
     });
 
-    // Version 7 - Add firebaseUid field to users for Firebase Auth integration
+    // Version 7 - Legacy Firebase identity index (removed in version 8)
     this.version(7).stores({
       users: '++id, &email, firebaseUid, createdAt',
       sessions: '++id, userId, token, expiresAt',
@@ -413,6 +434,84 @@ class NexTrackDB extends Dexie {
       userProfile: 'id, userId, organizationId, website, socialLinks, logoUrl',
       settings: '&key, value, userId, organizationId',
       changeLeft: '++id, orderId, customerName, status, createdAt, userId, organizationId',
+    });
+
+    // Version 8 - Remove the obsolete Firebase identity index.
+    this.version(8).stores({
+      users: '++id, &email, createdAt',
+      sessions: '++id, userId, token, expiresAt',
+      organizations: '++id, name, ownerId, createdAt, updatedAt',
+      userOrganizations: '++id, userId, organizationId, role, joinedAt',
+      products: '++id, name, description, sku, brand, category, supplier, costPrice, salePrice, stock, minStock, userId, organizationId, createdAt, updatedAt',
+      salesOrders: '++id, customer, date, status, paymentStatus, userId, organizationId',
+      purchaseOrders: '++id, supplier, date, status, paymentStatus, userId, organizationId',
+      invoices: '++id, relatedOrderId, type, date, userId, organizationId',
+      inventoryHistory: '++id, productId, date, reason, userId, organizationId',
+      categories: '++id, name, userId, organizationId',
+      brands: '++id, name, userId, organizationId',
+      suppliers: '++id, name, address, userId, organizationId, createdAt, updatedAt',
+      userProfile: 'id, userId, organizationId, website, socialLinks, logoUrl',
+      settings: '&key, value, userId, organizationId',
+      changeLeft: '++id, orderId, customerName, status, createdAt, userId, organizationId',
+    }).upgrade(async (trans) => {
+      // Remove legacy locally stored credentials and Firebase sessions.
+      await Promise.all([
+        trans.table('users').toCollection().modify((user) => {
+          user.password = '';
+        }),
+        trans.table('sessions').clear(),
+      ]);
+    });
+
+    // Version 9 - Durable, business-scoped operation outbox for Supabase sync.
+    this.version(9).stores({
+      users: '++id, &email, createdAt',
+      sessions: '++id, userId, token, expiresAt',
+      organizations: '++id, name, ownerId, createdAt, updatedAt',
+      userOrganizations: '++id, userId, organizationId, role, joinedAt',
+      products: '++id, name, description, sku, brand, category, supplier, costPrice, salePrice, stock, minStock, userId, organizationId, createdAt, updatedAt',
+      salesOrders: '++id, customer, date, status, paymentStatus, userId, organizationId',
+      purchaseOrders: '++id, supplier, date, status, paymentStatus, userId, organizationId',
+      invoices: '++id, relatedOrderId, type, date, userId, organizationId',
+      inventoryHistory: '++id, productId, date, reason, userId, organizationId',
+      categories: '++id, name, userId, organizationId',
+      brands: '++id, name, userId, organizationId',
+      suppliers: '++id, name, address, userId, organizationId, createdAt, updatedAt',
+      userProfile: 'id, userId, organizationId, website, socialLinks, logoUrl',
+      settings: '&key, value, userId, organizationId',
+      changeLeft: '++id, orderId, customerName, status, createdAt, userId, organizationId',
+      syncOperations: '++id, &operationId, businessId, status, enqueueSequence, createdAt',
+    });
+
+    // Version 10 - Scope durable outbox operations to the authenticated cloud user.
+    this.version(10).stores({
+      users: '++id, &email, createdAt',
+      sessions: '++id, userId, token, expiresAt',
+      organizations: '++id, name, ownerId, createdAt, updatedAt',
+      userOrganizations: '++id, userId, organizationId, role, joinedAt',
+      products: '++id, name, description, sku, brand, category, supplier, costPrice, salePrice, stock, minStock, userId, organizationId, createdAt, updatedAt',
+      salesOrders: '++id, customer, date, status, paymentStatus, userId, organizationId',
+      purchaseOrders: '++id, supplier, date, status, paymentStatus, userId, organizationId',
+      invoices: '++id, relatedOrderId, type, date, userId, organizationId',
+      inventoryHistory: '++id, productId, date, reason, userId, organizationId',
+      categories: '++id, name, userId, organizationId',
+      brands: '++id, name, userId, organizationId',
+      suppliers: '++id, name, address, userId, organizationId, createdAt, updatedAt',
+      userProfile: 'id, userId, organizationId, website, socialLinks, logoUrl',
+      settings: '&key, value, userId, organizationId',
+      changeLeft: '++id, orderId, customerName, status, createdAt, userId, organizationId',
+      syncOperations: '++id, &operationId, actorUserId, businessId, status, enqueueSequence, createdAt',
+    }).upgrade(async (trans) => {
+      // Preserve v9 preview operations whose actor identity is absent.
+      // Never attribute another account's queued write to the current user.
+      await trans.table('syncOperations').toCollection().modify((operation) => {
+        if (!operation.actorUserId) {
+          operation.actorUserId = '';
+          operation.status = 'needs_review';
+          operation.lastError = 'This queued operation predates account scoping and needs manual review.';
+          operation.updatedAt = new Date();
+        }
+      });
     });
   }
 
