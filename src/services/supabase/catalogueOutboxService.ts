@@ -85,6 +85,11 @@ export interface OutboxSyncResult {
   needsReview: number;
 }
 
+function isInventoryDecimal(value: string, allowZero: boolean): boolean {
+  if (!/^\\d{1,18}(?:\\.\\d{1,12})?$/.test(value)) return false;
+  return allowZero || /[1-9]/.test(value);
+}
+
 function createOperationId(): string {
   if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
     throw new Error('Secure random UUID generation is unavailable in this browser.');
