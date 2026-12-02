@@ -1,4 +1,5 @@
 import { db } from '../../db/dexie';
+import { requireSupabase } from '../../lib/supabase';
 import { enqueueOpeningInventory, syncCatalogueOutbox } from './catalogueOutboxService';
 import type { Database } from '../../types/supabase';
 
@@ -16,7 +17,6 @@ export interface OpeningInventoryLine {
 }
 
 async function requireUser() {
-  const { requireSupabase } = await import('../../lib/supabase');
   const client = requireSupabase();
   const { data, error } = await client.auth.getUser();
   if (error) throw error;
@@ -61,6 +61,22 @@ export async function hasOpeningInventory(businessId: string, locationId: string
     .eq('business_id', businessId).eq('location_id', locationId).maybeSingle();
   if (error) throw error;
   return Boolean(data);
+}
+
+export async function hasPendingOpeningInventory(businessId: string, locationId: string): Promise<boolean> {
+  const { requireSupabase } = await import('../../lib/supabase');
+  const client = requireSupabase();
+  const { data, error } = await client.auth.getSession();
+  if (error) throw error;
+  const actorId = data.session?.user.id;
+  if (!actorId) return false;
+  const rows = await db.syncOperations.where('actorUserId').equals(actorId).toArray();
+  return rows.some((operation) =>
+    operation.businessId === businessId &&
+    operation.operationType === 'inventory.opening.post' &&
+    operation.aggregateKey === `inventory-opening:${businessId}:${locationId}` &&
+    operation.status !== 'synced'
+  );
 }
 
 export async function postOpeningInventory(input: {
