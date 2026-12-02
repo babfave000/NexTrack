@@ -328,7 +328,7 @@ export async function enqueueProductUnitRetire(input: QueueProductUnitRetireInpu
 export async function enqueueUnitConversion(input: QueueUnitConversionInput): Promise<SyncOperation> {
   const factor = input.factor.trim();
   if (!input.productId.trim() || !input.fromProductUnitId.trim() || !input.toProductUnitId.trim()
-      || input.fromProductUnitId === input.toProductUnitId || !/^\\d+(?:\\.\\d{1,12})?$/.test(factor)
+      || input.fromProductUnitId === input.toProductUnitId || !/^\d+(?:\.\d{1,12})?$/.test(factor)
       || Number(factor) <= 0 || input.recordedReason.trim().length < 3) {
     throw new Error('Enter two different product units, a positive factor (up to 12 decimal places), and a reason.');
   }
@@ -361,11 +361,11 @@ export async function enqueueOpeningInventory(input: QueueOpeningInventoryInput)
       throw new Error('Each product may appear only once in an opening inventory submission.');
     }
     seen.add(line.productId);
-    if (!/^\\d+(?:\\.\\d{1,12})?$/.test(line.quantity) || Number(line.quantity) <= 0) {
+    if (!/^\d+(?:\.\d{1,12})?$/.test(line.quantity) || Number(line.quantity) <= 0) {
       throw new Error('Opening quantities must be positive decimals with up to 12 decimal places.');
     }
     if (line.unitCost !== null && (
-      !/^\\d+(?:\\.\\d{1,12})?$/.test(line.unitCost) ||
+      !/^\d+(?:\.\d{1,12})?$/.test(line.unitCost) ||
       !line.valuationBasis ||
       !line.valuationNote?.trim()
     )) {
