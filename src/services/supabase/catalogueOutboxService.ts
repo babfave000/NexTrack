@@ -366,7 +366,7 @@ export async function enqueueOpeningInventory(input: QueueOpeningInventoryInput)
       throw new Error('Each product may appear only once in an opening inventory submission.');
     }
     seen.add(line.productId);
-    if (!/^\d+(?:\.\d{1,12})?$/.test(line.quantity) || Number(line.quantity) <= 0) {
+    if (!isInventoryDecimal(line.quantity, false)) {
       throw new Error('Opening quantities must be positive decimals with up to 12 decimal places.');
     }
     if (line.unitCost !== null && (
