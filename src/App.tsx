@@ -5,6 +5,7 @@ import { useSettings } from './hooks/useSettings';
 import Dashboard from './pages/Dashboard';
 import Inventory from './pages/Inventory/InventoryPage';
 import CloudCataloguePage from './pages/CloudCataloguePage';
+import CloudInventoryPage from './pages/CloudInventoryPage';
 import SalesPage from './pages/Sales/SalesPage';
 import PurchasePage from './pages/Purchases/PurchasePage';
 import UserProfilePage from './pages/Profile/UserProfilePage';
@@ -29,6 +30,7 @@ const MAIN_NAV_LINKS = [
   { path: '/dashboard', label: 'Dashboard' },
   { path: '/inventory', label: 'Inventory' },
   { path: '/cloud-catalogue', label: 'Cloud Catalogue' },
+  { path: '/cloud-inventory', label: 'Cloud Inventory' },
   { path: '/sales', label: 'Sales Orders' },
   { path: '/purchase', label: 'Purchase Orders' },
   { path: '/reports', label: 'Reports' },
@@ -126,6 +128,11 @@ function AppContent() {
           <Route path="/cloud-catalogue" element={
             <ProtectedRoute>
               <CloudCataloguePage />
+            </ProtectedRoute>
+          } />
+          <Route path="/cloud-inventory" element={
+            <ProtectedRoute>
+              <CloudInventoryPage />
             </ProtectedRoute>
           } />
           <Route path="/sales" element={
