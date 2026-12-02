@@ -64,7 +64,6 @@ export async function hasOpeningInventory(businessId: string, locationId: string
 }
 
 export async function hasPendingOpeningInventory(businessId: string, locationId: string): Promise<boolean> {
-  const { requireSupabase } = await import('../../lib/supabase');
   const client = requireSupabase();
   const { data, error } = await client.auth.getSession();
   if (error) throw error;
