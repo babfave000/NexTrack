@@ -149,7 +149,7 @@ export default function CloudInventoryPage() {
         <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Supabase inventory foundation</p>
         <h1 className="mt-1 text-2xl font-bold text-gray-900">Cloud inventory</h1>
         <p className="mt-1 max-w-3xl text-sm text-gray-600">
-          Opening stock is saved to a durable device outbox before delivery. If connectivity drops, the same operation is retried with its original ID; balances update only after the server accepts it.
+          Opening submissions are saved to a durable device outbox before delivery. If connectivity drops after business and product data have loaded, the same operation is retried with its original ID; balances update only after the server accepts it. Initial catalogue discovery and balance refresh still require connectivity.
         </p>
       </div>
 
