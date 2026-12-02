@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { listMeasurementUnits } from '../services/supabase/businessService';
+import { syncCatalogueOutbox } from '../services/supabase/catalogueOutboxService';
 import {
   hasOpeningInventory,
+  hasPendingOpeningInventory,
   listInventoryBalances,
   listInventoryBusinesses,
   listInventoryLocations,
@@ -34,9 +37,11 @@ export default function CloudInventoryPage() {
   const [businessId, setBusinessId] = useState('');
   const [locations, setLocations] = useState<Location[]>([]);
   const [locationId, setLocationId] = useState('');
-  const [products, setProducts] = useState<Product[]>([]);\n  const [unitLabels, setUnitLabels] = useState<Map<string, string>>(new Map());
+  const [products, setProducts] = useState<Product[]>([]);
+  const [unitLabels, setUnitLabels] = useState<Map<string, string>>(new Map());
   const [balances, setBalances] = useState<Balance[]>([]);
   const [openingPosted, setOpeningPosted] = useState(false);
+  const [openingQueued, setOpeningQueued] = useState(false);
   const [lines, setLines] = useState<OpeningInventoryLine[]>([blankLine()]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -60,29 +65,36 @@ export default function CloudInventoryPage() {
     if (!id) {
       setLocations([]);
       setProducts([]);
+      setUnitLabels(new Map());
       setBalances([]);
       setLocationId('');
       setOpeningPosted(false);
+      setOpeningQueued(false);
       return;
     }
-    const [locationRows, productRows] = await Promise.all([
+    const [locationRows, productRows, unitRows] = await Promise.all([
       listInventoryLocations(id),
       listInventoryProducts(id),
+      listMeasurementUnits(id),
     ]);
     setLocations(locationRows);
     setProducts(productRows);
+    setUnitLabels(new Map(unitRows.map((unit) => [unit.id, unit.name + ' (' + unit.code + ')'])));
     const activeDefault = locationRows.find((location) => location.is_default && location.is_active);
     setLocationId(activeDefault?.id ?? '');
     if (activeDefault) {
-      const [balanceRows, posted] = await Promise.all([
+      const [balanceRows, posted, queued] = await Promise.all([
         listInventoryBalances(id, activeDefault.id),
         hasOpeningInventory(id, activeDefault.id),
+        hasPendingOpeningInventory(id, activeDefault.id),
       ]);
       setBalances(balanceRows);
       setOpeningPosted(posted);
+      setOpeningQueued(queued);
     } else {
       setBalances([]);
       setOpeningPosted(false);
+      setOpeningQueued(false);
     }
   }, []);
 
@@ -101,7 +113,7 @@ export default function CloudInventoryPage() {
 
   const handlePostOpening = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!businessId || !defaultLocation || openingPosted) return;
+    if (!businessId || !defaultLocation || openingPosted || openingQueued) return;
     setBusy(true);
     setError('');
     setNotice('');
@@ -112,8 +124,16 @@ export default function CloudInventoryPage() {
         lines,
       });
       await loadWorkspace(businessId);
-      setLines([blankLine()]);
-      setNotice(`Opening inventory posted successfully. Reference: ${(result as { opening_id?: string })?.opening_id ?? 'recorded'}`);
+      if (result.status === 'synced') {
+        setLines([blankLine()]);
+        setNotice(`Opening inventory posted successfully. Reference: ${String(result.result?.opening_id ?? 'recorded')}`);
+      } else if (result.status === 'pending') {
+        setOpeningQueued(true);
+        setNotice('Opening inventory is safely saved on this device and waiting to sync. Do not submit it again.');
+      } else {
+        setOpeningQueued(true);
+        setError(result.message ?? 'This opening operation needs attention before it can be delivered.');
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Opening inventory could not be posted.');
     } finally {
@@ -129,7 +149,7 @@ export default function CloudInventoryPage() {
         <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">Supabase inventory foundation</p>
         <h1 className="mt-1 text-2xl font-bold text-gray-900">Cloud inventory</h1>
         <p className="mt-1 max-w-3xl text-sm text-gray-600">
-          Opening stock and balances are stored in the cloud ledger. This first release is online-only; offline inventory posting will be added through the durable operation outbox before production use.
+          Opening stock is saved to a durable device outbox before delivery. If connectivity drops, the same operation is retried with its original ID; balances update only after the server accepts it.
         </p>
       </div>
 
@@ -175,6 +195,16 @@ export default function CloudInventoryPage() {
             </div>
             {openingPosted ? (
               <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-700">Opening inventory has already been posted for this location. Corrections must be made through separate audited inventory adjustment operations, not by posting another opening balance.</p>
+            ) : openingQueued ? (
+              <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <p>An opening inventory operation is already saved on this device. It will not be submitted a second time.</p>
+                <button type="button" disabled={busy} onClick={async () => {
+                  setBusy(true); setError('');
+                  try { await syncCatalogueOutbox(businessId); await loadWorkspace(businessId); }
+                  catch (cause) { setError(cause instanceof Error ? cause.message : 'Sync could not complete.'); }
+                  finally { setBusy(false); }
+                }} className="rounded-lg border border-amber-300 bg-white px-4 py-2 font-semibold disabled:opacity-50">{busy ? 'Checking sync…' : 'Retry pending sync'}</button>
+              </div>
             ) : !products.length ? (
               <p className="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">Add products in Cloud Catalogue before posting opening inventory.</p>
             ) : (
@@ -228,7 +258,7 @@ export default function CloudInventoryPage() {
                 })}
                 <div className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => setLines((current) => [...current, blankLine()])} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700">Add product line</button>
-                  <button type="submit" disabled={busy || !lines.length} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Posting…' : 'Post opening inventory'}</button>
+                  <button type="submit" disabled={busy || !lines.length || openingQueued} className="rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Posting…' : 'Post opening inventory'}</button>
                 </div>
               </form>
             )}
