@@ -188,6 +188,39 @@ export interface Database {
           retired_at?: string | null;
         }
       >;
+      inventory_opening_sessions: Table<
+        {
+          id: string; business_id: string; location_id: string; operation_id: string;
+          actor_user_id: string; request_payload: Json; line_count: number; result: Json; posted_at: string;
+        },
+        {
+          id?: string; business_id: string; location_id: string; operation_id: string;
+          actor_user_id: string; request_payload: Json; line_count: number; result: Json;
+        },
+        never
+      >;
+      inventory_balances: Table<
+        {
+          business_id: string; location_id: string; product_id: string;
+          sellable_valued_qty: number; sellable_unvalued_qty: number;
+          quarantined_valued_qty: number; quarantined_unvalued_qty: number;
+          carrying_value: number; revision: number; updated_at: string;
+        },
+        never,
+        never
+      >;
+      inventory_movements: Table<
+        {
+          id: string; business_id: string; location_id: string; product_id: string;
+          movement_type: string; operation_id: string; base_unit_id: string;
+          sellable_valued_delta: number; sellable_unvalued_delta: number;
+          quarantined_valued_delta: number; quarantined_unvalued_delta: number;
+          carrying_value_delta: number; valuation_basis: string | null; valuation_note: string | null;
+          actor_user_id: string; created_at: string;
+        },
+        never,
+        never
+      >;
       unit_conversion_versions: Table<
         {
           id: string;
@@ -215,7 +248,19 @@ export interface Database {
         never
       >;
     };
-    Views: Record<string, never>;
+    Views: {
+      inventory_balance_summary: {
+        Row: {
+          business_id: string; location_id: string; product_id: string;
+          sellable_valued_qty: number; sellable_unvalued_qty: number;
+          quarantined_valued_qty: number; quarantined_unvalued_qty: number;
+          physical_on_hand_qty: number; valued_qty: number; unvalued_qty: number;
+          carrying_value: number; weighted_average_cost: number | null;
+          revision: number; updated_at: string;
+        };
+        Relationships: [];
+      };
+    };
     Functions: {
       create_catalogue_product_idempotent: {
         Args: {
@@ -295,6 +340,10 @@ export interface Database {
           p_supplier_name: string | null;
           p_low_stock_threshold: number;
         };
+        Returns: Json;
+      };
+      post_inventory_opening_idempotent: {
+        Args: { p_operation_id: string; p_business_id: string; p_location_id: string; p_lines: Json };
         Returns: Json;
       };
       create_business: {
