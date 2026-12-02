@@ -34,7 +34,7 @@ export default function CloudInventoryPage() {
   const [businessId, setBusinessId] = useState('');
   const [locations, setLocations] = useState<Location[]>([]);
   const [locationId, setLocationId] = useState('');
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);\n  const [unitLabels, setUnitLabels] = useState<Map<string, string>>(new Map());
   const [balances, setBalances] = useState<Balance[]>([]);
   const [openingPosted, setOpeningPosted] = useState(false);
   const [lines, setLines] = useState<OpeningInventoryLine[]>([blankLine()]);
@@ -194,7 +194,7 @@ export default function CloudInventoryPage() {
                             <option value="">Select product</option>
                             {products.map((product) => <option key={product.id} value={product.id}>{product.name}{product.sku ? ` · ${product.sku}` : ''}</option>)}
                           </select>
-                          {selectedProduct && <span className="font-normal">Base unit ID: {selectedProduct.base_unit_id}</span>}
+                          {selectedProduct && <span className="font-normal">Base unit: {unitLabels.get(selectedProduct.base_unit_id) ?? 'Unknown unit'}</span>}
                         </label>
                         <label className="grid gap-1 text-xs font-medium text-gray-600">
                           Opening quantity (base units)
