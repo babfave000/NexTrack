@@ -74,7 +74,7 @@ export async function hasPendingOpeningInventory(businessId: string, locationId:
     operation.businessId === businessId &&
     operation.operationType === 'inventory.opening.post' &&
     operation.aggregateKey === `inventory-opening:${businessId}:${locationId}` &&
-    operation.status !== 'synced'
+    (operation.status === 'pending' || operation.status === 'syncing')
   );
 }
 
