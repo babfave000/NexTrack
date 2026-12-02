@@ -107,6 +107,18 @@ export default function CloudInventoryPage() {
     void loadWorkspace(businessId).catch((cause) => setError(cause instanceof Error ? cause.message : 'Unable to load inventory.'));
   }, [businessId, loadWorkspace]);
 
+  useEffect(() => {
+    if (!businessId) return;
+    const syncPending = () => {
+      void syncCatalogueOutbox(businessId)
+        .then(() => loadWorkspace(businessId))
+        .catch((cause) => setError(cause instanceof Error ? cause.message : 'Pending inventory sync could not complete.'));
+    };
+    if (typeof navigator !== 'undefined' && navigator.onLine) syncPending();
+    window.addEventListener('online', syncPending);
+    return () => window.removeEventListener('online', syncPending);
+  }, [businessId, loadWorkspace]);
+
   const updateLine = (index: number, patch: Partial<OpeningInventoryLine>) => {
     setLines((current) => current.map((line, i) => i === index ? { ...line, ...patch } : line));
   };
