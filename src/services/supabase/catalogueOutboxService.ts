@@ -433,6 +433,7 @@ export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSy
           : 'A required earlier operation needs review and has not been accepted.',
         updatedAt: new Date(),
       });
+      operation.status = 'blocked';
       continue;
     }
     if (dependencies.some((dependency) => dependency?.status !== 'synced')) continue;
