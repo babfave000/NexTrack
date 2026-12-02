@@ -63,6 +63,21 @@ export interface QueueUnitConversionInput {
   dependsOn?: string[];
 }
 
+export interface QueueOpeningInventoryLine {
+  productId: string;
+  quantity: string;
+  unitCost: string | null;
+  valuationBasis?: 'supplier_invoice' | 'historical_record' | 'owner_estimate' | 'donation' | 'other';
+  valuationNote?: string;
+}
+
+export interface QueueOpeningInventoryInput {
+  businessId: string;
+  locationId: string;
+  lines: QueueOpeningInventoryLine[];
+  dependsOn?: string[];
+}
+
 export interface OutboxSyncResult {
   synced: number;
   pending: number;
@@ -333,6 +348,51 @@ export async function enqueueUnitConversion(input: QueueUnitConversionInput): Pr
 }
 
 /**
+ * Persist opening inventory before attempting delivery. The exact JSON payload
+ * and operation UUID remain in IndexedDB until the server accepts the operation.
+ */
+export async function enqueueOpeningInventory(input: QueueOpeningInventoryInput): Promise<SyncOperation> {
+  if (!input.businessId.trim() || !input.locationId.trim() || input.lines.length === 0) {
+    throw new Error('Business, location and at least one opening line are required.');
+  }
+  const seen = new Set<string>();
+  for (const line of input.lines) {
+    if (!line.productId.trim() || seen.has(line.productId)) {
+      throw new Error('Each product may appear only once in an opening inventory submission.');
+    }
+    seen.add(line.productId);
+    if (!/^\\d+(?:\\.\\d{1,12})?$/.test(line.quantity) || Number(line.quantity) <= 0) {
+      throw new Error('Opening quantities must be positive decimals with up to 12 decimal places.');
+    }
+    if (line.unitCost !== null && (
+      !/^\\d+(?:\\.\\d{1,12})?$/.test(line.unitCost) ||
+      !line.valuationBasis ||
+      !line.valuationNote?.trim()
+    )) {
+      throw new Error('Valued stock requires a valid unit cost, valuation basis and note.');
+    }
+  }
+  return enqueueCatalogueOperation({
+    businessId: input.businessId,
+    operationType: 'inventory.opening.post',
+    aggregateKey: `inventory-opening:${input.businessId}:${input.locationId}`,
+    payload: {
+      locationId: input.locationId,
+      linesJson: JSON.stringify(input.lines.map((line) => ({
+        product_id: line.productId,
+        quantity: line.quantity,
+        unit_cost: line.unitCost,
+        ...(line.unitCost === null ? {} : {
+          valuation_basis: line.valuationBasis,
+          valuation_note: line.valuationNote?.trim(),
+        }),
+      }))),
+    },
+    dependsOn: input.dependsOn,
+  });
+}
+
+/**
  * Deliver queued catalogue operations in persisted order. The database
  * RPC enforces membership, validates the product, and records an idempotent
  * receipt in the same transaction as the product insert.
@@ -448,12 +508,18 @@ export async function syncCatalogueOutbox(businessId?: string): Promise<OutboxSy
                       p_recorded_reason: String(payload.recordedReason),
                       p_dependency_operation_ids: operation.dependencyOperationIds,
                     })
-                  : null;
+                  : operation.operationType === 'inventory.opening.post'
+                    ? await client.rpc('post_inventory_opening_idempotent', {
+                        ...rpcArgs,
+                        p_location_id: String(payload.locationId),
+                        p_lines: JSON.parse(String(payload.linesJson)) as unknown as import('../../types/supabase').Json,
+                      })
+                    : null;
       if (!response) throw new Error(`Unsupported queued operation: ${operation.operationType}`);
       const { data, error } = response;
       if (error) throw error;
       if (!data || typeof data !== 'object' || Array.isArray(data)) {
-        throw new Error('The server returned an invalid product receipt.');
+        throw new Error('The server returned an invalid operation receipt.');
       }
 
       await db.syncOperations.update(operation.id!, {
