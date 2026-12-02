@@ -360,6 +360,7 @@ export async function enqueueOpeningInventory(input: QueueOpeningInventoryInput)
   if (!input.businessId.trim() || !input.locationId.trim() || input.lines.length === 0) {
     throw new Error('Business, location and at least one opening line are required.');
   }
+  if (input.lines.length > 500) throw new Error('An opening inventory submission cannot exceed 500 product lines.');
   const seen = new Set<string>();
   for (const line of input.lines) {
     if (!line.productId.trim() || seen.has(line.productId)) {
