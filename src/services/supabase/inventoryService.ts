@@ -1,5 +1,6 @@
-import { requireSupabase } from '../../lib/supabase';
-import type { Database, Json } from '../../types/supabase';
+import { db } from '../../db/dexie';
+import { enqueueOpeningInventory, syncCatalogueOutbox } from './catalogueOutboxService';
+import type { Database } from '../../types/supabase';
 
 type Business = Database['public']['Tables']['businesses']['Row'];
 type Location = Database['public']['Tables']['business_locations']['Row'];
@@ -15,6 +16,7 @@ export interface OpeningInventoryLine {
 }
 
 async function requireUser() {
+  const { requireSupabase } = await import('../../lib/supabase');
   const client = requireSupabase();
   const { data, error } = await client.auth.getUser();
   if (error) throw error;
@@ -65,35 +67,21 @@ export async function postOpeningInventory(input: {
   businessId: string;
   locationId: string;
   lines: OpeningInventoryLine[];
-}) {
-  if (!input.lines.length) throw new Error('Add at least one product to the opening inventory.');
-  const seen = new Set<string>();
-  const lines = input.lines.map((line) => {
-    if (!line.productId || seen.has(line.productId)) throw new Error('Each product can appear only once.');
-    seen.add(line.productId);
-    if (!/^\\d+(?:\\.\\d{1,12})?$/.test(line.quantity) || Number(line.quantity) <= 0) {
-      throw new Error('Quantities must be positive decimals with up to 12 decimal places.');
-    }
-    if (line.unitCost !== null && (!/^\\d+(?:\\.\\d{1,12})?$/.test(line.unitCost) || !line.valuationBasis || !line.valuationNote?.trim())) {
-      throw new Error('Valued stock requires a valid unit cost, valuation basis and note.');
-    }
-    return {
-      product_id: line.productId,
-      quantity: line.quantity,
-      unit_cost: line.unitCost,
-      ...(line.unitCost === null ? {} : {
-        valuation_basis: line.valuationBasis,
-        valuation_note: line.valuationNote?.trim(),
-      }),
-    };
-  });
-  const client = await requireUser();
-  const { data, error } = await client.rpc('post_inventory_opening_idempotent', {
-    p_operation_id: crypto.randomUUID(),
-    p_business_id: input.businessId,
-    p_location_id: input.locationId,
-    p_lines: lines as unknown as Json,
-  });
-  if (error) throw error;
-  return data;
+  dependsOn?: string[];
+}): Promise<{ status: 'synced' | 'pending' | 'blocked' | 'needs_review'; result: Record<string, unknown> | null; message: string | null }> {
+  const operation = await enqueueOpeningInventory(input);
+  try {
+    await syncCatalogueOutbox(input.businessId);
+  } catch {
+    // The durable record remains pending. Network/auth recovery can retry it
+    // with the same operation UUID and exact payload.
+  }
+  const saved = await db.syncOperations.get(operation.id!);
+  return {
+    status: saved?.status === 'synced' ? 'synced'
+      : saved?.status === 'blocked' ? 'blocked'
+        : saved?.status === 'needs_review' ? 'needs_review' : 'pending',
+    result: saved?.result ?? null,
+    message: saved?.lastError ?? null,
+  };
 }
