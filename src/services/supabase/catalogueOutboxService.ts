@@ -86,7 +86,7 @@ export interface OutboxSyncResult {
 }
 
 function isInventoryDecimal(value: string, allowZero: boolean): boolean {
-  if (!/^\\d{1,18}(?:\\.\\d{1,12})?$/.test(value)) return false;
+  if (!/^\d{1,18}(?:\.\d{1,12})?$/.test(value)) return false;
   return allowZero || /[1-9]/.test(value);
 }
 
