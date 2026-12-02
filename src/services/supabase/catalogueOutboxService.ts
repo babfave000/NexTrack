@@ -370,7 +370,7 @@ export async function enqueueOpeningInventory(input: QueueOpeningInventoryInput)
       throw new Error('Opening quantities must be positive decimals with up to 12 decimal places.');
     }
     if (line.unitCost !== null && (
-      !/^\d+(?:\.\d{1,12})?$/.test(line.unitCost) ||
+      !isInventoryDecimal(line.unitCost, true) ||
       !line.valuationBasis ||
       !line.valuationNote?.trim()
     )) {
