@@ -61,3 +61,18 @@ The Cloud Catalogue supports edits to descriptive product fields through a separ
 The Cloud Catalogue can create measurement units through the durable outbox, attach existing units to a product as purchase and/or sales units, retire a product-unit mapping, and record immutable conversion versions. A product's base unit is attached automatically at product creation and cannot be retired. Unit dimensions must match the product base-unit dimension. A conversion factor means the number of destination units represented by one source unit (for example, 1 case = 12 each). Factors are sent as decimal strings and stored as PostgreSQL `numeric(30,12)`.
 
 Every mutation has a stable operation UUID and server receipt. Product-unit mutations serialize on the product row. Conversion versions advance sequentially per directed unit pair; the previous version remains intact. New conversions reject inactive or retired mappings, while historical versions remain readable. Measurement-unit, product-unit and conversion writes are restricted to authenticated RPCs; direct client table inserts/updates/deletes are revoked for measurement units, product units, conversions, and products. Product creation and product edits must use their idempotent RPCs; edits additionally require the exact current revision. The acceptance test covers idempotent unit creation, dependency receipts, dimensional mismatch, base-unit retirement rejection, immutable version progression, replay, and retired-unit rejection.
+
+## Stage 1C inventory opening foundation
+
+The first inventory increment adds a cloud-only opening-stock workflow on top of the Stage 1A business/catalogue schema.
+
+- `inventory_opening_sessions` enforces one opening post per business location and stores the operation UUID, actor, canonical request payload and replay result.
+- `inventory_movements` is an immutable append-only ledger. The authenticated client has no direct write privileges; inventory corrections must be separate future movement types.
+- `inventory_balances` stores four independent quantity buckets: sellable valued, sellable unvalued, quarantined valued and quarantined unvalued. Physical on-hand is derived as the sum of all four.
+- The balance summary exposes valued/unvalued quantity, carrying value and weighted-average cost. Unvalued stock remains visible and has no fabricated cost.
+- `post_inventory_opening_idempotent` is an authenticated-only atomic RPC. It validates the active default location, product ownership/activity, positive base-unit quantities, valuation metadata, one product line per submission, and operation replay. The business row serializes opening attempts; all lines and movements commit or roll back together.
+- The opening RPC accepts decimal strings for quantities and unit costs. Valued stock requires a valuation basis and note; unvalued stock must omit valuation metadata.
+- `/cloud-inventory` provides the initial cloud opening and balance screen. It deliberately states that inventory posting is online-only until inventory operations are integrated into the durable dependency-aware outbox. The legacy `/inventory` page is not represented as migrated.
+- `supabase/tests/stage_1c_inventory_opening_acceptance.sql` covers valued and unvalued opening stock, WAC calculation, idempotent replay, one opening per location, and denial of direct movement updates. The test transaction rolls back its fixture data.
+
+The Stage 1C acceptance script was executed against the linked NexTrack Supabase project without SQL errors. CI has not yet run against the latest Stage 1C branch head; do not treat the earlier successful Stage 1B CI run as validation of these new TypeScript files.
